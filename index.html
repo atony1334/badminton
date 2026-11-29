@@ -1733,7 +1733,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '23.2';
+const APP_VERSION = '23.3';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -7688,6 +7688,7 @@ function commitMatch(courtIndex, teamA, teamB, isManual, countWait = true) {
   });
   updatePairs(teamA, teamB, 1);
 
+  delete state.courts[courtIndex].holdMix;   // v23.3
   state.courts[courtIndex].match = {
     teamA, teamB, isManual, prevWait, prevLastStart, seq,
     mode: state.mode,
@@ -8084,12 +8085,39 @@ function fillAllEmpty() {
   }
 }
 
+/**
+ * v23.3 場下沒人在等時，先等另一面也結束再一起排：
+ * 例如剛好 8 人打 2 面，一面結束時場下只有剛打完的那 4 人，只能讓同樣 4 人再打，
+ * 整晚會變成固定兩組。這時先空著（court.holdMix），另一面結束後 8 人一起重新分組。
+ * 管理者想馬上開可以按空場的「排這場」。
+ */
+function shouldHoldForMix(courtIndex, finishedIds) {
+  if (hasNextOverride()) return false;
+  const needTotal = TEAM_SIZE[state.mode] * 2;
+  const avail = availablePlayers();
+  const othersPlaying = state.courts.some((c, i) => i !== courtIndex && c.match && !isPaused(c.match));
+  return othersPlaying && avail.length === needTotal && avail.every((p) => finishedIds.includes(p.id));
+}
+
 function endMatch(courtIndex, winnerIds = null) {
   const match = state.courts[courtIndex].match;
   if (!match) return;
   recordHistory(courtIndex, match, winnerIds);
   state.courts[courtIndex].match = null;
-  if (state.autoFill) fillCourt(courtIndex);
+  if (!state.autoFill) return;
+  if (shouldHoldForMix(courtIndex, match.teamA.concat(match.teamB))) {
+    state.courts[courtIndex].holdMix = true;
+    return;
+  }
+  delete state.courts[courtIndex].holdMix;
+  if (!fillCourt(courtIndex)) return;
+  // 之前為了混組先空著的場地，現在人多了，一起排
+  state.courts.forEach((c, i) => {
+    if (c.holdMix && !c.match) {
+      delete c.holdMix;
+      fillCourt(i);
+    }
+  });
 }
 
 /* ===================== 球員管理 ===================== */
@@ -8796,7 +8824,7 @@ function renderCourt(court, index) {
 
   if (!court.match) {
     return `<div class="court">${title}
-      <div class="court-map empty">${courtLinesSvg()}<span class="empty-label">等待排場</span></div>
+      <div class="court-map empty">${courtLinesSvg()}<span class="empty-label">${court.holdMix ? '等另一面結束，一起重新分組' : '等待排場'}</span></div>
       <div class="court-actions">
         <button class="btn-tape" data-action="fill-court" data-court="${index}">自動排</button>
         <button data-action="manual-open" data-court="${index}">手動排</button>
@@ -12958,7 +12986,7 @@ function handleAction(el) {
       break;
     case 'court-inc': setCourtCount(state.courts.length + 1); break;
     case 'court-dec': setCourtCount(state.courts.length - 1); break;
-    case 'fill-court': fillCourt(court); break;
+    case 'fill-court': delete state.courts[court].holdMix; fillCourt(court); break;
     case 'fill-all': fillAllEmpty(); break;
     case 'pause-court': {
       const match = state.courts[court].match;
