@@ -682,6 +682,20 @@
   .rank-value small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
   .long-card { background: var(--surface); border-radius: var(--radius-l); padding: 14px; }
   /* v22.5 日期選擇：看起來像一張小卡，真正的下拉選單透明蓋在上面（手機會跳原生滾輪） */
+  /* v23.2 同場差距的 − / ＋：數字從按的那邊滑進來（Side Slide） */
+  .range-stepper { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: var(--soft-green); }
+  .range-stepper button { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--court-dark); color: #fff; font-size: 20px; line-height: 1; padding: 0;
+    transition: transform 0.18s var(--ease-snap, ease), opacity 0.2s; }
+  .range-stepper button:active { transform: scale(0.86); }
+  .range-stepper button:disabled { opacity: 0.35; }
+  .range-val { min-width: 68px; display: inline-flex; align-items: baseline; justify-content: center; gap: 2px; overflow: hidden; color: var(--on-soft-green, var(--court-dark)); }
+  .range-val b { font-size: 22px; display: inline-block; }
+  .range-val small { font-size: 13px; opacity: 0.75; }
+  .range-val b.slide-up { animation: range-in-right 0.32s var(--ease-open, ease-out); }
+  .range-val b.slide-down { animation: range-in-left 0.32s var(--ease-open, ease-out); }
+  @keyframes range-in-right { from { transform: translateX(70%); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes range-in-left { from { transform: translateX(-70%); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .range-val b.slide-up, .range-val b.slide-down { animation: none; } }
   .day-pick { position: relative; display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 10px 14px 10px 10px;
     border-radius: 14px; background: var(--soft-green); color: var(--on-soft-green, var(--court-dark)); cursor: pointer;
     transition: transform 0.15s ease; }
@@ -1719,7 +1733,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '22.5';
+const APP_VERSION = '23.2';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -1752,6 +1766,71 @@ const CANDIDATE_LIMIT = 12;  // 候選人上限，控制組合數量（C(12,4) =
 // 為了避開重複組合，改排「優先級低一級」的人時，每人每級的成本。
 // 場數優先模式提高成本：場數差距最多 2 場，代價是 3 人重疊的機率較高
 const LEVEL_COST_BY_FAIRNESS = { played: 60, balanced: 20, wait: 20 };
+
+/* ---------- v23.0 依程度排場 ----------
+ * 程度 = 個人資料的 1–18 級（台灣羽球推廣協會）；沒填的用長期勝率推算，都沒有就當全團平均。
+ *  balance：誰上場照公平輪轉，分隊時兩隊程度加總差越多扣越多分（SKILL_BALANCE_WEIGHT／級）
+ *  close  ：再加上「同場 4 人程度差距」的成本（SKILL_CLOSE_WEIGHT／級），程度接近的人比較會排在一起；
+ *           公平性仍優先：連等上限、場數級距照舊，所以不會有人一直沒得打。 */
+const SKILL_MODE_LABEL = { off: '關', balance: '實力平均', close: '程度接近' };
+const SKILL_BALANCE_WEIGHT = 8;    // 兩隊差 4 級 ≈ 32 分（比重複搭檔第 2 次的 8 分重，比第 3 次的 200 分輕）
+const SKILL_CLOSE_WEIGHT = 1;      // v23.1 範圍內：差距越小越好，但只是微調
+const SKILL_OVER_WEIGHT = 20;     // v23.1 超出範圍：每多 1 級扣 20 分（≈ 放寬一級公平性）；模擬 18 人：場數差最多 2、連等上限不變
+const SKILL_RANGE_MIN = 1;         // v23.2 改成 − / ＋ 一級一級調
+const SKILL_RANGE_MAX = 12;
+const SKILL_RANGE_DEFAULT = 5;
+const isSkillRange = (n) => Number.isInteger(n) && n >= SKILL_RANGE_MIN && n <= SKILL_RANGE_MAX;
+const SKILL_RATE_MIN_RECORDED = 6; // 用勝率推算程度：至少要有幾場有記勝負
+const SKILL_RATE_SPREAD = 12;      // 勝率 0%～100% 對應平均 ±6 級
+let skillCache = { key: '', byName: {} };
+
+/** 每個人的程度（1–18，可以有小數）；依個人資料、長期勝率算，結果快取 */
+function skillByName() {
+  const key = `${ranks.loadedAt || 0}|${Object.values(profiles.map).map((pf) => `${pf.name}:${pf.grade || 0}`).join(',')}`;
+  if (skillCache.key === key) return skillCache.byName;
+  const byName = {};
+  const graded = [];
+  Object.values(profiles.map).forEach((pf) => {
+    if (pf && pf.grade > 0) { byName[pf.name] = pf.grade; graded.push(pf.grade); }
+  });
+  const avg = graded.length ? graded.reduce((a, b) => a + b, 0) / graded.length : 9;
+  let longRows = [];
+  try { longRows = ranks.list.length ? aggregateRanks() : []; } catch (err) { longRows = []; }
+  longRows.forEach((r) => {
+    if (byName[r.n] !== undefined || r.rec < SKILL_RATE_MIN_RECORDED) return;
+    const est = avg + (r.w / r.rec - 0.5) * SKILL_RATE_SPREAD;
+    byName[r.n] = Math.min(18, Math.max(1, est));
+  });
+  byName['@avg'] = avg;
+  skillCache = { key, byName };
+  return byName;
+}
+
+function playerSkill(id) {
+  const p = getPlayer(id);
+  const map = skillByName();
+  return p && map[p.name] !== undefined ? map[p.name] : map['@avg'];
+}
+
+function skillOn() {
+  return state.skillMode === 'balance' || state.skillMode === 'close';
+}
+
+/** 分隊用：兩隊程度加總差 */
+function skillSplitPenalty(teamA, teamB) {
+  if (!skillOn()) return 0;
+  const sum = (ids) => ids.reduce((t, id) => t + playerSkill(id), 0);
+  return SKILL_BALANCE_WEIGHT * Math.abs(sum(teamA) - sum(teamB));
+}
+
+/** 選人用（程度接近）：同場最高和最低差幾級 */
+function skillSpreadCost(ids) {
+  if (state.skillMode !== 'close' || ids.length < 2) return 0;
+  const vals = ids.map(playerSkill);
+  const spread = Math.max(...vals) - Math.min(...vals);
+  const range = state.skillRange || SKILL_RANGE_DEFAULT;
+  return SKILL_CLOSE_WEIGHT * spread + SKILL_OVER_WEIGHT * Math.max(0, spread - range);
+}
 // 近期重複懲罰：越近期出現過的組合扣越多，避免同組合連續出現
 const RECENT_GROUP_WEIGHT = 24;     // 同一批 4 人（不論怎麼分隊）
 const RECENT_PARTNER_WEIGHT = 12;   // 同一對搭檔
@@ -1767,6 +1846,8 @@ function createDefaultState() {
     mode: 'doubles',
     autoFill: true,
     fairness: 'played',
+    skillMode: 'off',   // v23.0 依程度排場：off｜balance（兩隊實力平均）｜close（程度接近的一起打）
+    skillRange: 5,      // v23.1 程度接近：同場最高和最低希望差在幾級以內
     keepAwake: true,    // 螢幕常亮
     dayEnded: false,    // 已按「結束今日打球」；再開任何一場就自動解除
     players: [],        // {id, name, played, offset, wait, benched, benchOffset, lastStartSeq, active}
@@ -2409,6 +2490,8 @@ function normalizeState(raw) {
   next.nextSkips = Array.isArray(next.nextSkips) ? next.nextSkips : [];
   next.bonds = Array.isArray(next.bonds) ? next.bonds.filter((b) => b && b.a && b.b) : [];
   if (!FAIRNESS_STEP[next.fairness]) next.fairness = 'played';
+  if (!SKILL_MODE_LABEL[next.skillMode]) next.skillMode = 'off';
+  if (!isSkillRange(next.skillRange)) next.skillRange = SKILL_RANGE_DEFAULT;
   next.dayEnded = Boolean(next.dayEnded);
   if (!next.sessionId) next.sessionId = newSessionId();
   next.updatedAt = next.updatedAt || 0;
@@ -7471,7 +7554,7 @@ function bestSplit(ids) {
   }
   let best = null;
   options.forEach(([teamA, teamB]) => {
-    const penalty = matchPenalty(teamA, teamB);
+    const penalty = matchPenalty(teamA, teamB) + skillSplitPenalty(teamA, teamB);   // v23.0 兩隊實力平均
     if (!best || penalty < best.penalty) best = { teamA, teamB, penalty };
   });
   return best;
@@ -7557,7 +7640,8 @@ function pickMatch(needTotal) {
     const levelCost = (LEVEL_COST_BY_FAIRNESS[state.fairness] || 20) * (combo.reduce((sum, p) => sum + priorityLevel(p), 0) - idealLevel);
     const waitScore = combo.reduce((sum, p) => sum + p.wait * p.wait, 0);
     const benchScore = combo.reduce((sum, p) => sum + effectiveBenched(p) - minBenched, 0);
-    const score = split.penalty + levelCost - WAIT_WEIGHT * waitScore - BENCH_WEIGHT * benchScore;
+    const score = split.penalty + levelCost - WAIT_WEIGHT * waitScore - BENCH_WEIGHT * benchScore
+      + skillSpreadCost(chosen.map((p) => p.id));   // v23.0 程度接近的一起打
     if (ok && (!best || score < best.score)) best = Object.assign({ score }, split);
     if (!bondFree || score < bondFree.score) bondFree = Object.assign({ score }, split);
   }
@@ -10357,6 +10441,22 @@ function renderPlaySettings() {
         </div>
       </div>
       <div class="row">
+        <span class="label">依程度</span>
+        <div class="seg" role="group" aria-label="依程度排場">
+          ${Object.keys(SKILL_MODE_LABEL).map((key) => `
+            <button data-action="set-skill" data-value="${key}" aria-pressed="${state.skillMode === key}">${SKILL_MODE_LABEL[key]}</button>`).join('')}
+        </div>
+      </div>
+      ${state.skillMode === 'close' ? `<div class="row">
+        <span class="label">同場差距</span>
+        <div class="range-stepper" role="group" aria-label="程度接近：同場最高最低差幾級以內">
+          <button data-action="skill-range-step" data-dir="-1" aria-label="差距少一級" ${state.skillRange <= SKILL_RANGE_MIN ? 'disabled' : ''}>−</button>
+          <span class="range-val" aria-live="polite"><b class="num ${ui.skillRangeAnim ? `slide-${ui.skillRangeAnim}` : ''}">${state.skillRange}</b><small>級內</small></span>
+          <button data-action="skill-range-step" data-dir="1" aria-label="差距多一級" ${state.skillRange >= SKILL_RANGE_MAX ? 'disabled' : ''}>＋</button>
+        </div>
+      </div>` : ''}
+      ${skillOn() ? `<p class="sub set-note" style="margin-top:-4px">${renderSkillCoverage()}</p>` : ''}
+      <div class="row">
         <span class="label">結束後</span>
         <div class="seg" role="group" aria-label="結束後動作">
           <button data-action="set-auto" data-value="1" aria-pressed="${state.autoFill}">自動排下一場</button>
@@ -10364,6 +10464,17 @@ function renderPlaySettings() {
         </div>
       </div>
     ${SETTINGS_GROUP_END}`;
+}
+
+/** 程度從哪來：幾人填了級數、幾人用勝率推算、幾人當平均（會改變管理者要不要開，所以顯示） */
+function renderSkillCoverage() {
+  const map = skillByName();
+  const graded = new Set(Object.values(profiles.map).filter((pf) => pf && pf.grade > 0).map((pf) => pf.name));
+  const names = state.players.filter((p) => p.active).map((p) => p.name);
+  const g = names.filter((n) => graded.has(n)).length;
+  const r = names.filter((n) => !graded.has(n) && map[n] !== undefined).length;
+  const avg = names.length - g - r;
+  return `今天 ${names.length} 人：${g} 人有填程度、${r} 人用勝率推算${avg ? `、${avg} 人當平均 ${Math.round(map['@avg'])} 級` : ''}`;
 }
 
 function renderDataSettings() {
@@ -12745,6 +12856,8 @@ function startSession() {
   if (ui.setupSaveNew) addRegulars(typed);
   state = createDefaultState();
   state.mode = ui.setupMode;
+  if (SKILL_MODE_LABEL[prefs.skillMode]) state.skillMode = prefs.skillMode;   // v23.0 依程度排場沿用上次的設定
+  if (isSkillRange(prefs.skillRange)) state.skillRange = prefs.skillRange;
   state.courts = Array.from({ length: ui.setupCourts }, () => ({ match: null }));
   addPlayers(names);
   fillAllEmpty();
@@ -12824,6 +12937,25 @@ function handleAction(el) {
     case 'set-mode': state.mode = el.dataset.mode; break;
     case 'set-auto': state.autoFill = el.dataset.value === '1'; break;
     case 'set-fairness': state.fairness = el.dataset.value; break;
+    case 'skill-range-step': {   // v23.2 − / ＋ 調整，數字從按的那一邊滑進來
+      const dir = Number(el.dataset.dir) > 0 ? 1 : -1;
+      const n = (state.skillRange || SKILL_RANGE_DEFAULT) + dir;
+      if (!isSkillRange(n)) return;
+      state.skillRange = n;
+      prefs.skillRange = n;
+      savePrefs();
+      ui.skillRangeAnim = dir > 0 ? 'up' : 'down';
+      setTimeout(() => { ui.skillRangeAnim = null; }, 400);
+      break;
+    }
+    case 'set-skill':   // v23.0
+      if (SKILL_MODE_LABEL[el.dataset.value]) {
+        state.skillMode = el.dataset.value;
+        prefs.skillMode = el.dataset.value;   // 記在這支手機，下次開始排場沿用
+        savePrefs();
+      }
+      if (skillOn() && cloudConfigured() && (ranks.status !== 'ready' || ranksStale())) loadRanks();   // 推算程度要用長期勝率
+      break;
     case 'court-inc': setCourtCount(state.courts.length + 1); break;
     case 'court-dec': setCourtCount(state.courts.length - 1); break;
     case 'fill-court': fillCourt(court); break;
