@@ -1813,7 +1813,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '24.1';
+const APP_VERSION = '24.2';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -1964,6 +1964,7 @@ const ui = {
   tab: 'courts',        // 'courts' | 'players' | 'records'
   titleIndex: null,     // 正在查看的稱號
   profileName: null,    // 正在查看的球員個人頁
+  profileDay: null,     // v24.2 個人頁「單日」選的日期（null＝預設最近一天）
   profileFrom: null,    // v13.10 'signup'：從報名名單點進來
   networkFocus: null,   // 關係圖中被點選的球員
   networkMode: 'partner',   // 'partner' 搭檔 | 'rival' 對戰
@@ -4065,7 +4066,9 @@ function renderRankPrivacy(name) {
 document.addEventListener('change', (e) => {
   const sel = e.target && e.target.closest && e.target.closest('select[data-my-day]');
   if (!sel) return;
-  ui.myDay = sel.value;
+  // v24.2 data-my-day="profile"＝點名字打開的個人頁，其他＝我的戰績
+  if (sel.dataset.myDay === 'profile') ui.profileDay = sel.value;
+  else ui.myDay = sel.value;
   pastDayLoad.error = '';
   renderModal();
 });
@@ -7329,13 +7332,13 @@ async function loadPastDay(id) {
 }
 
 /** v24.0 日期小膠囊（右上角），真正的下拉選單透明蓋在上面 */
-function myDayPill(options, dayId) {
+function myDayPill(options, dayId, target = '') {
   if (!(options.length > 1 || (options[0] && options[0].id !== 'today'))) return '';
   const cur = options.find((o) => o.id === dayId) || options[0];
   return `<label class="day-pill">
       <span>${escapeHtml(cur.label)}</span>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-      <select data-my-day aria-label="選日期">${options.map((o) => `
+      <select data-my-day="${target}" aria-label="選日期">${options.map((o) => `
         <option value="${escapeHtml(o.id)}" ${o.id === dayId ? 'selected' : ''}>${o.label}</option>`).join('')}</select>
     </label>`;
 }
@@ -10857,20 +10860,27 @@ function renderPlayerModal() {
   const showMeSet = myName() !== name && !(cloud.viewer && cloud.user);
   // v19.15 從歷史球局點進來：「這天」顯示那一天的戰績（原本誤用今天的資料，常常是「今天沒有出場紀錄」）
   const pastDay = ui.profileFrom === 'past' && ui.pastId ? past.cache[ui.pastId] : null;
+  // v24.2 從排行榜／名單點進來也能選日期（跟我的戰績一樣：單日＋右邊日期小膠囊）
+  const options = !pastDay && !isLocalMode() ? myDayOptions(name) : [];
+  const dayId = options.some((o) => o.id === ui.profileDay) ? ui.profileDay : (options[0] && options[0].id);
+  const pill = options.length ? myDayPill(options, dayId, 'profile') : '';
   let stack = '';
   const today = state;
   try {
     if (pastDay) { state = pastDay; profileDayPast = true; }
-    stack = renderProfileStack(name, view);
+    stack = options.length
+      ? `<div class="profile-stack"><div class="profile-body" ${view === 'today' ? '' : 'aria-hidden="true" inert'}>${renderMyDayBody(name, dayId)}</div><div class="profile-body" ${view === 'long' ? '' : 'aria-hidden="true" inert'}>${renderLongProfileBody(name)}</div></div>`
+      : renderProfileStack(name, view);
   } finally {
     state = today;
     profileDayPast = false;
   }
+  const seg = profileViewSeg(view, 'profile-view', pastDay ? '這天' : options.length ? '單日' : '今日');
   return `
     <h3>${escapeHtml(name)}${genderMark(name)}</h3>
     <div class="pm-head">${avatarHtml(name, 'av-xl')}</div>
     ${cloud.viewer ? renderProfileReadOnly(name) : renderProfileFields(name)}
-    ${isLocalMode() ? '' : profileViewSeg(view, 'profile-view', pastDay ? '這天' : '今日')}
+    ${isLocalMode() ? '' : pill ? `<div class="c-sw">${seg}<div class="c-sw-pill" ${view === 'today' ? '' : 'aria-hidden="true" inert'}>${pill}</div></div>` : seg}
     ${stack}
     ${showMeSet && ui.rankProfile ? `<button class="btn-ghost btn-block" data-action="me-set" data-name="${escapeHtml(name)}">這是我（在這支手機記住）</button>` : ''}
     ${pastDay ? '' : renderRenameBox(name)}
@@ -13499,6 +13509,7 @@ function handleAction(el) {
       ui.profileFrom = el.dataset.from || null;   // v13.10 從報名名單點進來：關閉時回到場次
       if (!ui.profileFrom && ui.pastId && el.closest('#modal-root')) ui.profileFrom = 'past';   // v19.15 從歷史球局點進來
       ui.profileView = el.dataset.from === 'signup' && !isLocalMode() ? 'long' : null;
+      ui.profileDay = null;
       sessionChanged = false;
       break;
     case 'profile-view': ui.profileView = el.dataset.value; sessionChanged = false; modalOnly = true; break;
@@ -13911,7 +13922,7 @@ function handleAction(el) {
     case 'member-remove': setMemberStatus(el.dataset.uid, false); return;
     case 'rank-board': ui.rankBoard = el.dataset.value; sessionChanged = false; modalOnly = true; break;
     case 'ranks-view': ui.ranksView = el.dataset.value; sessionChanged = false; modalOnly = true; break;   // v19.10
-    case 'rank-open': ui.rankProfile = el.dataset.name; ui.profileView = null; sessionChanged = false; modalOnly = true; break;
+    case 'rank-open': ui.rankProfile = el.dataset.name; ui.profileView = null; ui.profileDay = null; sessionChanged = false; modalOnly = true; break;
     case 'me-set':
       prefs.me = el.dataset.name;
       savePrefs();
