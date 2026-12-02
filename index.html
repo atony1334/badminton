@@ -681,7 +681,6 @@
   .rank-value { text-align: right; font-weight: 700; font-size: 16px; }
   .rank-value small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
   .long-card { background: var(--surface); border-radius: var(--radius-l); padding: 14px; }
-  /* v22.5 日期選擇：看起來像一張小卡，真正的下拉選單透明蓋在上面（手機會跳原生滾輪） */
   /* v23.2 同場差距的 − / ＋：數字從按的那邊滑進來（Side Slide） */
   .range-stepper { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: var(--soft-green); }
   .range-stepper button { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--court-dark); color: #fff; font-size: 20px; line-height: 1; padding: 0;
@@ -696,20 +695,6 @@
   @keyframes range-in-right { from { transform: translateX(70%); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes range-in-left { from { transform: translateX(-70%); opacity: 0; } to { transform: none; opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .range-val b.slide-up, .range-val b.slide-down { animation: none; } }
-  .day-pick { position: relative; display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 10px 14px 10px 10px;
-    border-radius: 14px; background: var(--soft-green); color: var(--on-soft-green, var(--court-dark)); cursor: pointer;
-    transition: transform 0.15s ease; }
-  .day-pick:active { transform: scale(0.98); }
-  .day-pick-ico { width: 36px; height: 36px; border-radius: 10px; background: var(--court-dark); color: #fff;
-    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 36px; }
-  .day-pick-ico svg { width: 18px; height: 18px; }
-  .day-pick-text { display: flex; flex-direction: column; line-height: 1.2; flex: 1; min-width: 0; }
-  .day-pick-text small { font-size: 12px; opacity: 0.7; }
-  .day-pick-text b { font-size: 17px; }
-  .day-pick-count { font-size: 12px; opacity: 0.7; }
-  .day-pick-chev { width: 20px; height: 20px; flex: 0 0 20px; }
-  .day-pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
-  .day-pick:focus-within { outline: 2px solid var(--court-dark); outline-offset: 2px; }
   .long-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 17px; }
   .long-head .btn-ghost { padding: 4px 8px; font-size: 13px; }
   .long-places { margin: 10px 0 0; font-size: 13px; }
@@ -1678,6 +1663,101 @@
     box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .25s cubic-bezier(.32,.72,0,1); }
   input[type="checkbox"]:checked { background: var(--court-dark); }
   input[type="checkbox"]:checked::after { transform: translateX(18px); }
+
+  /* ===== v24.0 新樣式：選單上方綠色區塊＋清單、個人戰績（大數字）、排行榜頒獎台 ===== */
+  .d-hero { position: relative; overflow: hidden; margin: 0 0 6px; padding: 12px 0 4px; border-radius: 18px; background: var(--brand-deep); color: #fff; }
+  .d-hero::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(90deg, transparent 0 46px, rgba(255, 255, 255, 0.07) 46px 48px); }
+  .d-hero > * { position: relative; z-index: 1; }
+  .d-hero .d-avatar { background: rgba(255, 255, 255, 0.16); color: #fff; width: 44px; height: 44px; }
+  .d-hero .d-account { border-bottom: 0; padding: 8px 12px 12px; color: #fff; }
+  .d-hero .d-account small { color: rgba(255, 255, 255, 0.78); }
+  .d-hero button.d-me { color: #fff; }
+  .d-hero .d-me-link { color: var(--tape); font-size: 13px; }
+  .d-stats { display: flex; gap: 18px; margin: 10px 0 2px; }
+  .d-stats > span { display: flex; flex-direction: column; }
+  .d-stats b { font-size: 24px; line-height: 1.05; font-weight: 800; }
+  .d-stats small { font-size: 11px; }
+  .d-group { padding: 2px 0 6px; border-bottom: 0; }
+  .d-sec { margin: 10px 10px 2px; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .d-item { padding: 11px 10px; border-radius: 10px; font-size: 15px; font-weight: 500; gap: 12px; position: relative; }
+  .d-item + .d-item::before { content: ''; position: absolute; top: 0; left: 44px; right: 10px; height: 1px;
+    background: color-mix(in srgb, var(--ink) 9%, transparent); }
+  .d-item svg { width: 20px; height: 20px; color: var(--court-dark); }
+  .d-count { flex: 0 0 auto !important; font-size: 13px; color: var(--muted); }
+  .d-dot { flex: 0 0 8px !important; width: 8px; height: 8px; border-radius: 50%; background: #E5484D; }
+
+  .my-card .long-head { margin-bottom: 4px; }
+  .c-sw { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 12px; }
+  .c-sw .profile-seg { margin: 0; }
+  .c-sw-pill[aria-hidden="true"] { visibility: hidden; pointer-events: none; }
+  .day-pill { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 999px;
+    font-size: 13px; font-weight: 700; color: var(--court-dark); border: 1px solid color-mix(in srgb, var(--court-dark) 28%, transparent); cursor: pointer; }
+  .day-pill svg { width: 12px; height: 12px; }
+  .day-pill select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+  .day-pill:focus-within { outline: 2px solid var(--court-dark); outline-offset: 2px; }
+  .c-status { margin: 0 0 4px; font-size: 13px; }
+  .c-head small { font-size: 12px; color: var(--muted); }
+  .c-big { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; }
+  .c-big b { font-size: 48px; line-height: 1; font-weight: 800; letter-spacing: -0.03em; color: var(--court-dark); }
+  .c-big span { color: var(--muted); font-size: 14px; }
+  .c-big b.none { color: var(--muted); font-size: 32px; font-weight: 600; }
+  .c-row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 12px 0 4px;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
+  .c-row3 div { padding: 9px 0; display: flex; flex-direction: column; }
+  .c-row3 div + div { border-left: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); padding-left: 12px; }
+  .c-row3 b { font-size: 19px; }
+  .c-row3 small { font-size: 12px; color: var(--muted); }
+  .c-sub { margin: 14px 0 6px; font-size: 12px; color: var(--muted); }
+  .c-sub small { margin-left: 6px; opacity: 0.75; }
+  .c-form { display: flex; flex-wrap: wrap; gap: 5px; }
+  .c-form i { width: 11px; height: 11px; border-radius: 50%; background: var(--court-dark); }
+  .c-form i.l { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ink) 30%, transparent); }
+  .c-titles { display: flex; flex-wrap: wrap; gap: 6px; }
+  .c-titles span { font-size: 13px; padding: 3px 10px; border-radius: 999px;
+    background: color-mix(in srgb, var(--tape) 18%, var(--surface)); border: 1px solid color-mix(in srgb, var(--tape) 50%, var(--surface)); }
+  .c-rel { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; font-size: 14px;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
+  .c-rel span:last-child { color: var(--muted); white-space: nowrap; }
+  .c-rel span.on { color: var(--ink); font-weight: 700; }
+  .c-hint { margin: 8px 0 0; font-size: 13px; }
+  .c-spark { position: relative; height: 46px; }
+  .c-spark svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .c-spark polyline { fill: none; stroke: var(--court-dark); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+  .c-spark-mid { stroke: color-mix(in srgb, var(--ink) 15%, transparent); stroke-width: 1; stroke-dasharray: 3 4; }
+  .c-spark i { position: absolute; width: 9px; height: 9px; border-radius: 50%; background: var(--court-dark); transform: translate(-50%, -50%); }
+
+  .a-board { position: relative; overflow: hidden; padding: 14px 12px 10px; border-radius: 18px; background: var(--brand-deep); color: #fff; text-align: center; }
+  .a-board::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(90deg, transparent 0 46px, rgba(255, 255, 255, 0.06) 46px 48px); }
+  .a-board > * { position: relative; z-index: 1; }
+  .a-board h4 { margin: 0; font-size: 14px; font-weight: 500; opacity: 0.88; }
+  .a-pod { display: flex; align-items: flex-end; justify-content: center; gap: 8px; margin-top: 12px; }
+  .a-pod button, .a-pod-gap { width: 31%; }
+  .a-pod button { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; padding: 8px 4px 6px;
+    border-radius: 12px 12px 4px 4px; background: rgba(255, 255, 255, 0.13); color: #fff; min-width: 0; }
+  .a-pod .p1 { height: 124px; background: #E8C46A; color: #3A2E0B; }
+  .a-pod .p2 { height: 100px; }
+  .a-pod .p3 { height: 84px; }
+  .a-pod em { font-size: 30px; line-height: 1; font-weight: 800; font-style: normal; }
+  .a-pod b { font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .a-pod small.num { font-size: 12px; opacity: 0.88; }
+  .a-pod b small, .a-rank b small { margin-left: 4px; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 999px; background: var(--tape); color: var(--on-tape); vertical-align: 1px; }
+  .a-pod .p1 b small { background: #3A2E0B; color: #E8C46A; }
+  .a-empty { margin: 14px 4px 6px; font-size: 14px; opacity: 0.9; }
+  .a-foot { margin: 10px 0 0; font-size: 12px; opacity: 0.7; }
+  .profile-body .rank-seg { display: flex; width: 100%; margin: 12px 0 10px; }
+  .profile-body .rank-seg button { flex: 1; padding-left: 6px; padding-right: 6px; }
+  .a-ranks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .a-rank { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%;
+    padding: 9px 12px; border-radius: 12px; background: var(--floor); color: var(--ink); text-align: left; }
+  .a-rank.is-me { background: #F6E7BF; color: #3A2E0B; }
+  :root[data-appearance="dark"] .a-rank.is-me { background: #4A3F1E; color: #F6E7BF; }
+  .a-rank em { font-size: 22px; line-height: 1; font-weight: 800; font-style: normal; color: var(--court-dark); }
+  .a-rank.is-me em { color: inherit; }
+  .a-rank b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .a-rank > span { text-align: right; font-size: 16px; font-weight: 700; }
+  .a-rank > span small { display: block; font-size: 12px; font-weight: 400; opacity: 0.7; }
 </style>
 </head>
 <body>
@@ -1733,7 +1813,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '23.3';
+const APP_VERSION = '24.0';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -6276,8 +6356,8 @@ function drawerAccount() {
         initial: (claim && claim.name ? claim.name : cloud.user.displayName || '球').slice(0, 1),
         // v13.9 認領了就用球員名字當標題，不再顯示 Google 名字
         title: claim && claim.name ? claim.name : cloud.user.displayName || cloud.user.email || '球友',
-        lines: [claim ? (claim.status === 'approved' ? '已確認' : '等待管理者確認') : '還沒認領球員',
-          cloud.teamName ? `觀看 ${cloud.teamName}` : '觀看模式'],
+        // v24.0 合成一行：「已確認・幻影羽團」
+        lines: [[claim ? (claim.status === 'approved' ? '已確認' : '等待管理者確認') : '還沒認領球員', cloud.teamName || '觀看模式'].join('・')],
       };
     }
     return { initial: '訪', title: '訪客', lines: [cloud.teamName ? `觀看 ${cloud.teamName}` : '觀看模式', '登入後可以看自己的戰績、收上場通知'] };
@@ -6301,6 +6381,28 @@ function drawerAccount() {
   return { initial: '羽', title: '管理者', lines: [cloudConfigured() ? '還沒登入雲端同步' : '單機模式'] };
 }
 
+/** v24.0 選單上方的三個數字：長期場數、勝率、最好的名次（球友認領了才有） */
+function drawerHeroStats() {
+  const name = cloud.viewer && cloud.claim && cloud.claim.status === 'approved' ? cloud.claim.name : '';
+  if (!name || !ranksAvailable()) return '';
+  if (ranksStale()) {
+    setTimeout(() => {
+      const job = loadRanks();
+      if (job) job.then(() => { if (ui.drawer && !ui.drawerClosing) renderDrawerRoot(); });
+    }, 0);
+  }
+  const all = aggregateRanks();
+  const p = all.find((r) => r.n === name);
+  if (!p) return '';
+  const top = Object.keys(RANK_BOARDS).map((board) => Object.assign({ board }, longPlace(p, all, board)))
+    .filter((x) => x.place).sort((a, b) => a.place - b.place)[0];
+  return `<span class="d-stats">
+      <span><b class="num">${p.g}</b><small>長期場數</small></span>
+      <span><b class="num">${p.rec ? `${Math.round((p.w / p.rec) * 100)}%` : '—'}</b><small>勝率</small></span>
+      ${top ? `<span><b class="num">#${top.place}</b><small>${RANK_BOARDS[top.board].label}榜</small></span>` : ''}
+    </span>`;
+}
+
 function renderDrawer() {
   if (!ui.drawer) return '';
   const acc = drawerAccount();
@@ -6310,6 +6412,10 @@ function renderDrawer() {
   const item = (target, ico, label, extra = '') => `
     <button class="d-item" data-action="drawer-go" data-target="${target}">${icon(ico)}<span>${label}</span>${extra}</button>`;
   const badge = (n) => (n ? `<span class="d-badge">${n}</span>` : '');
+  const count = (n) => (n ? `<span class="d-count num">${n}</span>` : '');
+  const dot = '<span class="d-dot" aria-label="有新動態"></span>';
+  const sec = (h, items) => ({ h, items });
+  const hero = drawerHeroStats();
   const admin = !cloud.viewer;
   const pending = admin ? pendingMembers().length : 0;
   // 強制更新：重新下載最新版（畫面卡住、或管理者剛更新版本時用）
@@ -6336,22 +6442,25 @@ function renderDrawer() {
     ]
     : admin
     ? [
-      [
+      // v24.0 分成 球團／紀錄／設定 三區，每區有小標題
+      sec('球團', [
         // v19.1 邀請球友、上場通知都收進「球團管理」頁
         item('cloud', 'cloud', cloudReady() ? '球團管理' : '雲端同步', badge(pending)),
-      ],
-      [
-        item('play', 'court', '排場設定'),
-        item('voice', 'speaker', '語音唸名'),
-        item('look', 'palette', '畫面'),
-      ],
-      cloudReady() ? [item('signup', 'calendar', '報名場次', badge(openSignupCount())), item('wish', 'wish', '許願池', wishUnseen() ? '<span class="d-badge">新</span>' : '')] : [],
-      [item('ranks', 'trophy', '長期排行榜・戰績'), item('past', 'box', '歷史球局')],
-      [
+        cloudReady() ? item('signup', 'calendar', '報名場次', count(openSignupCount())) : '',
+        cloudReady() ? item('wish', 'wish', '許願池', wishUnseen() ? dot : '') : '',
+      ]),
+      sec('紀錄', [
+        item('ranks', 'trophy', '戰績・排行榜'),
+        item('past', 'box', '歷史球局'),
         state.players.length && !state.dayEnded ? item('end-day', 'flag', '結束今日打球') : '',
         item('data', 'box', '長期紀錄與資料'),
         item('backup', 'save', '備份與還原'),
-      ],
+      ]),
+      sec('設定', [
+        item('play', 'court', '排場設定'),
+        item('voice', 'speaker', '語音唸名'),
+        item('look', 'palette', '畫面'),
+      ]),
       // 共同管理者（不是擁有者）：可以離開管理畫面，回首頁切換到其他球團
       cloudReady() && !isTeamOwner() ? [item('leave-manage', 'box', '切換球團・回首頁')] : [],
       // 擁有者：去首頁看其他球團，這支手機仍是管理者，隨時按「回到管理畫面」
@@ -6359,14 +6468,16 @@ function renderDrawer() {
       [updateItem],
     ]
     : [
-      [
+      sec('球團', [
         isPasswordUser() ? item('admin-home', 'court', '回到管理畫面') : '',
-        item('signup', 'calendar', '報名場次', badge(openSignupCount())),
-        item('ranks', 'trophy', '長期排行榜・我的戰績'),
-        item('past', 'box', '歷史球局'),
+        item('signup', 'calendar', '報名場次', count(openSignupCount())),
         item('wish', 'wish', '許願池'),
-      ],
-      [item('look', 'palette', '畫面'), updateItem],
+      ]),
+      sec('紀錄', [
+        item('ranks', 'trophy', '戰績・排行榜'),
+        item('past', 'box', '歷史球局'),
+      ]),
+      sec('設定', [item('look', 'palette', '畫面'), updateItem]),
       [
         item('invite', 'qr', '邀請球友（QR Code）'),
         item('home', 'box', '切換球團・回首頁'),
@@ -6375,6 +6486,7 @@ function renderDrawer() {
   return `
     <div class="drawer-bg ${ui.drawerAnim || ''}" data-action="drawer-close"></div>
     <nav class="drawer ${ui.drawerAnim || ''}" aria-label="選單">
+      <div class="d-hero">
       ${meLink ? `
       <div class="d-head">
         <button class="d-avatar d-me-avatar" data-action="drawer-go" data-target="account" aria-label="${meLink}">${cloud.claim && cloud.claim.status === 'approved' && (profileOf(cloud.claim.name) || {}).avatar ? avatarHtml(cloud.claim.name)
@@ -6384,6 +6496,7 @@ function renderDrawer() {
       <button class="d-account d-me" data-action="drawer-go" data-target="account">
         <b>${escapeHtml(acc.title)}</b>
         ${acc.lines.map((l) => `<small>${escapeHtml(l)}</small>`).join('')}
+        ${hero}
         <span class="d-me-link">${meLink}<span aria-hidden="true">›</span></span>
       </button>` : `
       <div class="d-head">
@@ -6394,7 +6507,9 @@ function renderDrawer() {
         <b>${escapeHtml(acc.title)}</b>
         ${acc.lines.map((l) => `<small>${escapeHtml(l)}</small>`).join('')}
       </div>`}
-      ${groups.filter((g) => g.join('').trim()).map((g) => `<div class="d-group">${g.join('')}</div>`).join('')}
+      </div>
+      ${groups.map((g) => (Array.isArray(g) ? { items: g } : g)).filter((g) => g.items.join('').trim())
+        .map((g) => `<div class="d-group">${g.h ? `<h5 class="d-sec">${g.h}</h5>` : ''}${g.items.join('')}</div>`).join('')}
       <p class="d-version num">羽球輪轉排場 v${APP_VERSION}</p>
     </nav>`;
 }
@@ -7023,17 +7138,6 @@ function renderRanksTab() {
   const sessions = rankSessions();
   const loading = ranks.status === 'loading' && !ranks.list.length;
 
-  const list = loading
-    ? '<p class="sub">載入中…</p>'
-    : rows.length
-      ? `<ol class="rank-list">${rows.map((p) => `
-          <li><button class="rank-row ${p.n === myself ? 'is-me' : ''}" data-action="rank-open" data-name="${escapeHtml(p.n)}">
-            <span class="rank-place num ${p.place <= 3 ? `top${p.place}` : ''}">${p.place}</span>
-            <span class="rank-name">${escapeHtml(p.n)}${p.n === myself ? '<small>我</small>' : ''}</span>
-            <span class="rank-value num">${boardValueText(p, board)}<small>${boardSubText(p, board)}</small></span>
-          </button></li>`).join('')}</ol>`
-      : `<p class="sub">${all.length ? `還沒有人達到上榜門檻（${escapeHtml(RANK_BOARDS[board].note)}）` : '還沒有紀錄'}</p>`;
-
   const pick = !myself && all.length && !(cloud.viewer && cloud.user)
     ? `<div class="me-pick">
         <span>想快速看到自己的戰績？</span>
@@ -7061,32 +7165,82 @@ function renderRanksTab() {
     </div>
     <div class="profile-stack rank-stack">
       <div class="profile-body" ${view === 'me' ? '' : 'aria-hidden="true" inert'}>${mePane}</div>
-      <div class="profile-body" ${view === 'board' ? '' : 'aria-hidden="true" inert'}>${renderRankBoardPane(all, board, fullRows, sessions, list)}</div>
+      <div class="profile-body" ${view === 'board' ? '' : 'aria-hidden="true" inert'}>${renderRankBoardPane(all, board, rows, sessions, loading)}</div>
     </div>`;
 }
 
-function renderRankBoardPane(all, board, fullRows, sessions, list) {
+/** v24.0 排行榜：綠色頒獎台放前三名，4 名以後一列一列；自己那列標黃色 */
+function renderRankBoardPane(all, board, rows, sessions, loading) {
+  const myself = myName();
+  const label = RANK_BOARDS[board].label;
+  const meTag = (n) => (n === myself ? '<small>我</small>' : '');
+  const podium = rows.slice(0, 3);
+  const rest = rows.slice(podium.length);
+  const order = [podium[1], podium[0], podium[2]];   // 第 2 名在左、第 1 名在中間、第 3 名在右
+  const step = ['p2', 'p1', 'p3'];
+  const empty = loading ? '載入中…'
+    : all.length ? `還沒有人達到上榜門檻（${RANK_BOARDS[board].note}）` : '還沒有紀錄';
+  const lastSaved = sessions.length ? (() => { const d = new Date(Math.max(...sessions.map((x) => x.date || 0))); return `${d.getMonth() + 1}/${d.getDate()}`; })() : '';
   return `
-    <p class="sub" style="margin-top:0">累計 ${sessions.length} 次球局、${sessions.reduce((n, s) => n + s.matchCount, 0)} 場比賽${sessions.length ? `・最近存入 ${(() => { const d = new Date(Math.max(...sessions.map((x) => x.date || 0))); return `${d.getMonth() + 1}/${d.getDate()}`; })()}` : ''}${ranks.status === 'error' ? `・<span class="cloud-error" style="display:inline">${escapeHtml(ranks.error)}</span>` : ''}</p>
-    <!-- v19.12 拿掉門檻說明那一行（沒人上榜時名單區仍會寫門檻） -->
-    <div class="seg rank-seg" data-swipe role="group" aria-label="排行榜種類" style="margin-bottom:12px">
+    <div class="a-board">
+      <h4>${label}榜・${rankShowsAll() ? `全部 ${rows.length} 人` : `前 ${RANK_TOP_SHOWN} 名`}</h4>
+      ${podium.length ? `<div class="a-pod">${order.map((p, i) => (p ? `
+        <button class="${step[i]} ${p.n === myself ? 'is-me' : ''}" data-action="rank-open" data-name="${escapeHtml(p.n)}">
+          <em class="num">${p.place}</em><b>${escapeHtml(p.n)}${meTag(p.n)}</b><small class="num">${boardValueText(p, board)}</small>
+        </button>` : '<span class="a-pod-gap"></span>')).join('')}</div>`
+    : `<p class="a-empty">${escapeHtml(empty)}</p>`}
+      <p class="a-foot num">累計 ${sessions.length} 次球局、${sessions.reduce((n, s) => n + s.matchCount, 0)} 場${lastSaved ? `・最近存入 ${lastSaved}` : ''}</p>
+    </div>
+    ${ranks.status === 'error' ? `<p class="cloud-error">${escapeHtml(ranks.error)}</p>` : ''}
+    <div class="seg rank-seg" data-swipe role="group" aria-label="排行榜種類">
       ${Object.entries(RANK_BOARDS).map(([key, b]) => `
         <button data-action="rank-board" data-value="${key}" aria-pressed="${board === key}">${b.label}</button>`).join('')}
     </div>
-    ${list}`;
+    ${rest.length ? `<ol class="a-ranks">${rest.map((p) => `
+      <li><button class="a-rank ${p.n === myself ? 'is-me' : ''}" data-action="rank-open" data-name="${escapeHtml(p.n)}">
+        <em class="num">${p.place}</em>
+        <b>${escapeHtml(p.n)}${meTag(p.n)}</b>
+        <span class="num">${boardValueText(p, board)}<small>${boardSubText(p, board)}</small></span>
+      </button></li>`).join('')}</ol>` : ''}`;
 }
 
-// 個人長期戰績：用在「我的戰績」卡片和點排行榜名字的彈窗
-function renderLongProfile(p, all, compact) {
+// 個人長期戰績：用在「我的戰績」和點排行榜名字的彈窗（v24.0 大數字＋走勢＋名次）
+function longPlace(p, all, board) {
+  if (rankHiddenFor(p.n, board)) return { text: '不列入' };   // v21.1 本人選擇不列入這個榜
+  const row = boardRows(all, board).find((r) => r.n === p.n);
+  if (!row) return { text: '未上榜' };
+  // 球友看別人：前 RANK_TOP_SHOWN 名以外不顯示名次（自己的名次照常看得到）
+  if (!rankShowsAll() && p.n !== myName() && row.place > RANK_TOP_SHOWN) return { text: `前 ${RANK_TOP_SHOWN} 名外` };
+  return { text: `第 ${row.place} 名`, place: row.place };
+}
+
+/** 每次球局的勝率走勢（最近 12 次、有記勝負的） */
+function renderRateSpark(name) {
+  const pts = rankSessions()
+    .map((s) => ({ date: s.date || 0, r: (s.players || []).find((x) => x.n === name) }))
+    .filter((x) => x.r && x.r.rec > 0)
+    .sort((a, b) => a.date - b.date)
+    .slice(-12)
+    .map((x) => x.r.w / x.r.rec);
+  if (pts.length < 2) return '';
+  const W = 300;
+  const H = 46;
+  const xy = pts.map((v, i) => [Math.round((i / (pts.length - 1)) * W), Math.round(4 + (1 - v) * (H - 8))]);
+  const last = xy[xy.length - 1];
+  return `<div class="c-sub">每次球局勝率<small>最近 ${pts.length} 次</small></div>
+    <div class="c-spark">
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+        <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="c-spark-mid" vector-effect="non-scaling-stroke"/>
+        <polyline points="${xy.map((q) => q.join(',')).join(' ')}" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <i style="left:${(last[0] / W) * 100}%;top:${(last[1] / H) * 100}%"></i>
+    </div>`;
+}
+
+function renderLongProfile(p, all) {
   const rateText = p.rec ? `${Math.round((p.w / p.rec) * 100)}%` : '—';
-  const place = (board) => {
-    if (rankHiddenFor(p.n, board)) return '不列入';   // v21.1 本人選擇不列入這個榜
-    const row = boardRows(all, board).find((r) => r.n === p.n);
-    if (!row) return '未上榜';
-    // 球友看別人：前 RANK_TOP_SHOWN 名以外不顯示名次（自己的名次照常看得到）
-    if (!rankShowsAll() && p.n !== myName() && row.place > RANK_TOP_SHOWN) return `前 ${RANK_TOP_SHOWN} 名外`;
-    return `第 ${row.place} 名`;
-  };
+  const places = Object.keys(RANK_BOARDS).map((board) => Object.assign({ board }, longPlace(p, all, board)));
+  const top = places.filter((x) => x.place).sort((a, b) => a.place - b.place)[0];
   const record = (r) => (r.rec ? `${r.w} 勝 ${r.rec - r.w} 敗` : '未記勝負');
   const partners = Object.values(p.partners);
   const opponents = Object.values(p.opponents);
@@ -7097,27 +7251,28 @@ function renderLongProfile(p, all, compact) {
     .sort((a, b) => a.w / a.rec - b.w / b.rec || b.rec - a.rec)[0];
   const prey = opponents.filter((r) => r.rec >= 3 && r.w * 2 > r.rec)
     .sort((a, b) => b.w / b.rec - a.w / a.rec || b.rec - a.rec)[0];
+  const rel = (label, r) => `<div class="c-rel"><span>${label}：${escapeHtml(r.n)}</span><span>${record(r)}</span></div>`;
   const relation = [
-    best ? `<li><span>最合拍搭檔：${escapeHtml(best.n)}</span><span>${record(best)}</span></li>` : '',
-    prey ? `<li><span>最好打的對手：${escapeHtml(prey.n)}</span><span>${record(prey)}</span></li>` : '',
-    rival ? `<li><span>最難纏的對手：${escapeHtml(rival.n)}</span><span>${record(rival)}</span></li>` : '',
+    best ? rel('最合拍搭檔', best) : '',
+    prey ? rel('最好打的對手', prey) : '',
+    rival ? rel('最難纏的對手', rival) : '',
   ].join('');
+  const hint = rankEntryHint(p);
   return `
-    <div class="${compact ? 'long-card' : ''}">
-      ${compact ? `<div class="long-head"><b>${escapeHtml(p.n)}</b>
-        ${cloud.viewer && cloud.claim ? '' : '<button class="btn-ghost" data-action="me-clear">不是我</button>'}</div>` : ''}
-      <div class="profile-stats">
-        <div><b class="num">${p.days}</b><small>出席</small></div>
-        <div><b class="num">${p.g}</b><small>場數</small></div>
-        <div><b class="num">${p.w}</b><small>勝</small></div>
-        <div><b class="num">${rateText}</b><small>勝率</small></div>
-      </div>
-      <p class="sub long-places">勝率 ${place('rate')}・勝場 ${place('wins')}・場數 ${place('games')}・出席 ${place('days')}
-        ${rankEntryHint(p)}</p>
-      ${relation ? `<h4 class="profile-h">關係</h4><ul class="profile-list">${relation}</ul>` : ''}
-      ${most.length ? `<h4 class="profile-h">最常搭檔</h4><ul class="profile-list">
-        ${most.map((r) => `<li><span>${escapeHtml(r.n)}</span><span>${r.g} 次・${record(r)}</span></li>`).join('')}</ul>` : ''}
-    </div>`;
+    <div class="c-head"><small>長期勝率${p.last ? `・最近一次 ${new Date(p.last).getMonth() + 1}/${new Date(p.last).getDate()}` : ''}</small>
+      <div class="c-big"><b class="num ${p.rec ? '' : 'none'}">${rateText}</b><span>${top ? `${RANK_BOARDS[top.board].label}榜 #${top.place}` : '未上榜'}</span></div></div>
+    <div class="c-row3">
+      <div><b class="num">${p.g}</b><small>場數</small></div>
+      <div><b class="num">${p.rec ? `${p.w}–${p.rec - p.w}` : '—'}</b><small>勝敗</small></div>
+      <div><b class="num">${p.days}</b><small>出席</small></div>
+    </div>
+    ${renderRateSpark(p.n)}
+    <div class="c-sub">名次</div>
+    ${places.map((x) => `<div class="c-rel"><span>${RANK_BOARDS[x.board].label}榜</span><span class="${x.place ? 'on' : ''}">${x.text}</span></div>`).join('')}
+    ${hint ? `<p class="sub c-hint">${hint.replace(/^<br>/, '')}</p>` : ''}
+    ${relation ? `<div class="c-sub">關係</div>${relation}` : ''}
+    ${most.length ? `<div class="c-sub">最常搭檔</div>
+      ${most.map((r) => `<div class="c-rel"><span>${escapeHtml(r.n)}</span><span>${r.g} 次・${record(r)}</span></div>`).join('')}` : ''}`;
 }
 
 /** 還差多少才上榜：「再出席 1 次、再打 3 場就能上榜」 */
@@ -7173,30 +7328,31 @@ async function loadPastDay(id) {
   render();
 }
 
-/** 單日那一頁：上面一排日期，下面是那一天的戰績 */
-function renderMyDayBody(name, options, dayId) {
-  // v22.4 改成下拉選單（日期多了也不會擠）
-  const chips = options.length > 1 || (options[0] && options[0].id !== 'today')
-    ? `<label class="day-pick">
-        <span class="day-pick-ico" aria-hidden="true">${icon('calendar')}</span>
-        <span class="day-pick-text"><small>日期</small><b>${escapeHtml((options.find((o) => o.id === dayId) || options[0]).label)}</b></span>
-        <span class="day-pick-count">${options.length} 天</span>
-        <svg class="day-pick-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-        <select data-my-day aria-label="選日期">${options.map((o) => `
-          <option value="${escapeHtml(o.id)}" ${o.id === dayId ? 'selected' : ''}>${o.label}</option>`).join('')}</select>
-      </label>`
-    : '';
-  if (!dayId || dayId === 'today') return chips + renderTodayProfileBody(name);
+/** v24.0 日期小膠囊（右上角），真正的下拉選單透明蓋在上面 */
+function myDayPill(options, dayId) {
+  if (!(options.length > 1 || (options[0] && options[0].id !== 'today'))) return '';
+  const cur = options.find((o) => o.id === dayId) || options[0];
+  return `<label class="day-pill">
+      <span>${escapeHtml(cur.label)}</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      <select data-my-day aria-label="選日期">${options.map((o) => `
+        <option value="${escapeHtml(o.id)}" ${o.id === dayId ? 'selected' : ''}>${o.label}</option>`).join('')}</select>
+    </label>`;
+}
+
+/** 單日那一頁：選到那一天的戰績 */
+function renderMyDayBody(name, dayId) {
+  if (!dayId || dayId === 'today') return renderTodayProfileBody(name);
   const day = past.cache[dayId];
   if (!day) {
     if (!pastDayLoad.error) setTimeout(() => loadPastDay(dayId), 0);
-    return `${chips}<p class="sub" style="margin:8px 0">${pastDayLoad.error ? escapeHtml(pastDayLoad.error) : '載入中…'}</p>`;
+    return `<p class="sub" style="margin:8px 0">${pastDayLoad.error ? escapeHtml(pastDayLoad.error) : '載入中…'}</p>`;
   }
   const today = state;
   try {
     state = day;
     profileDayPast = true;
-    return chips + renderTodayProfileBody(name);
+    return renderTodayProfileBody(name);
   } finally {
     state = today;
     profileDayPast = false;
@@ -7208,11 +7364,12 @@ function renderMyStats(name) {
   const dayId = options.some((o) => o.id === ui.myDay) ? ui.myDay : (options[0] && options[0].id);
   const view = ui.myView || (dayId === 'today' ? 'today' : 'long');
   const pane = (key, html) => `<div class="profile-body" ${view === key ? '' : 'aria-hidden="true" inert'}>${html}</div>`;
-  return `<div class="long-card">
+  const pill = myDayPill(options, dayId);
+  return `<div class="long-card my-card">
       <div class="long-head"><b>${escapeHtml(name)}</b>
         ${cloud.viewer && cloud.claim ? '' : '<button class="btn-ghost" data-action="me-clear">不是我</button>'}</div>
-      ${profileViewSeg(view, 'my-view', '單日')}
-      <div class="profile-stack">${pane('today', options.length ? renderMyDayBody(name, options, dayId) : renderTodayProfileBody(name))}${pane('long', renderLongProfileBody(name))}</div>
+      <div class="c-sw">${profileViewSeg(view, 'my-view', '單日')}${pill ? `<div class="c-sw-pill" ${view === 'today' ? '' : 'aria-hidden="true" inert'}>${pill}</div>` : ''}</div>
+      <div class="profile-stack">${pane('today', renderMyDayBody(name, dayId))}${pane('long', renderLongProfileBody(name))}</div>
     </div>`;
 }
 
@@ -10631,9 +10788,6 @@ function renderTodayProfileBody(name) {
       if (won !== null) { r.decided += 1; if (won) r.wins += 1; }
     });
   });
-  const list = (rows, fmt) => (rows.length
-    ? `<ul class="profile-list">${rows.map((r) => `<li><span>${escapeHtml(r.n)}</span><span>${fmt(r)}</span></li>`).join('')}</ul>`
-    : '<p class="sub">還沒有資料</p>');
   const record = (r) => (r.decided ? `${r.wins} 勝 ${r.decided - r.wins} 敗` : '未記勝負');
   const topPartners = Object.values(partners).sort((a, b) => b.games - a.games || b.wins - a.wins).slice(0, 3);
   const bestPartner = Object.values(partners).filter((r) => r.decided >= 2 && r.wins * 2 > r.decided)
@@ -10642,35 +10796,36 @@ function renderTodayProfileBody(name) {
   const easiest = decidedOpp.slice().sort((a, b) => b.wins / b.decided - a.wins / a.decided || b.decided - a.decided)[0];
   const hardest = decidedOpp.slice().sort((a, b) => a.wins / a.decided - b.wins / b.decided || b.decided - a.decided)[0];
 
-  const form = recorded.map(   // v19.17 列出全部有記勝負的場次（原本只有最後 8 場）
-    (h) => (h.winners.includes(name)
-    ? '<span class="w">勝</span>' : '<span class="l">敗</span>')).join('');
+  // v24.0 每場戰況改成小圓點（實心＝勝、空心＝敗）
+  const form = recorded.map((h) => (h.winners.includes(name) ? '<i title="勝"></i>' : '<i class="l" title="敗"></i>')).join('');
+  let streak = 0;
+  let best = 0;
+  recorded.forEach((h) => { streak = h.winners.includes(name) ? streak + 1 : 0; best = Math.max(best, streak); });
   const titles = todayTitles().filter((t) => titleHolders(t).includes(name));
   const hp = player ? staminaOf(player) : null;
-
+  const rel = (label, r) => `<div class="c-rel"><span>${label}：${escapeHtml(r.n)}</span><span>${record(r)}</span></div>`;
   const relation = [
-    bestPartner ? `<li><span>🤝 最合拍搭檔：${escapeHtml(bestPartner.n)}</span><span>${record(bestPartner)}</span></li>` : '',
-    easiest && easiest.wins > easiest.decided - easiest.wins
-      ? `<li><span>🎯 最好打的對手：${escapeHtml(easiest.n)}</span><span>${record(easiest)}</span></li>` : '',
-    hardest && hardest.wins < hardest.decided - hardest.wins
-      ? `<li><span>😵 最難纏的對手：${escapeHtml(hardest.n)}</span><span>${record(hardest)}</span></li>` : '',
+    bestPartner ? rel('最合拍搭檔', bestPartner) : '',
+    easiest && easiest.wins > easiest.decided - easiest.wins ? rel('最好打的對手', easiest) : '',
+    hardest && hardest.wins < hardest.decided - hardest.wins ? rel('最難纏的對手', hardest) : '',
   ].join('');
 
   return `
-    ${profileDayPast ? '' : `<p class="sub" style="margin:0">${!player ? '今天已離場' : !player.active ? '休息中' : (onCourtIds().has(player.id) ? '場上' : '等待中')}
+    ${profileDayPast ? '' : `<p class="sub c-status">${!player ? '今天已離場' : !player.active ? '休息中' : (onCourtIds().has(player.id) ? '場上' : '等待中')}
       ${hp !== null ? `・體力 ${hp}` : ''}</p>`}
-    <div class="profile-stats">
-      <div><b class="num">${chrono.length}</b><small>完成場數</small></div>
-      <div><b class="num">${wins}</b><small>勝</small></div>
-      <div><b class="num">${losses}</b><small>敗</small></div>
-      <div><b class="num">${rate}</b><small>勝率</small></div>
+    <div class="c-head"><small>${profileDayPast ? '當天勝率' : '今日勝率'}</small>
+      <div class="c-big"><b class="num ${recorded.length ? '' : 'none'}">${rate}</b><span>${recorded.length ? `${wins} 勝 ${losses} 敗` : '未記勝負'}</span></div></div>
+    <div class="c-row3">
+      <div><b class="num">${chrono.length}</b><small>場數</small></div>
+      <div><b class="num">${best}</b><small>連勝最多</small></div>
+      <div><b class="num">${titles.length}</b><small>稱號</small></div>
     </div>
-    ${form ? `<h4 class="profile-h">每場戰況</h4><div class="form-chips">${form}</div>` : ''}
-    ${titles.length ? `<h4 class="profile-h">${profileDayPast ? '當天稱號' : '今日稱號'}</h4>
-      <div class="chips" style="margin-bottom:12px">${titles.map((t) => `<span class="chip">${t.icon} ${t.title}</span>`).join('')}</div>` : ''}
-    ${relation ? `<h4 class="profile-h">關係</h4><ul class="profile-list">${relation}</ul>` : ''}
-    <h4 class="profile-h">最常搭檔</h4>
-    ${list(topPartners, (r) => `${r.games} 次・${record(r)}`)}`;
+    ${form ? `<div class="c-sub">每場戰況</div><div class="c-form">${form}</div>` : ''}
+    ${titles.length ? `<div class="c-sub">${profileDayPast ? '當天稱號' : '今日稱號'}</div>
+      <div class="c-titles">${titles.map((t) => `<span>${escapeHtml(t.title)}</span>`).join('')}</div>` : ''}
+    ${relation ? `<div class="c-sub">關係</div>${relation}` : ''}
+    ${topPartners.length ? `<div class="c-sub">最常搭檔</div>
+      ${topPartners.map((r) => `<div class="c-rel"><span>${escapeHtml(r.n)}</span><span>${r.games} 次・${record(r)}</span></div>`).join('')}` : ''}`;
 }
 
 // 長期個人：只回傳內容（排行榜資料還沒載入時先去載）
@@ -10683,9 +10838,7 @@ function renderLongProfileBody(name) {
   const all = aggregateRanks();
   const p = all.find((r) => r.n === name);
   if (!p) return '<p class="sub" style="margin:8px 0">還沒有存入的長期紀錄。</p>';
-  return `
-    <p class="sub" style="margin:0 0 4px">長期累計${p.last ? `・最近一次 ${new Date(p.last).getMonth() + 1}/${new Date(p.last).getDate()}` : ''}</p>
-    ${renderLongProfile(p, all, false)}`;
+  return renderLongProfile(p, all);
 }
 
 function profileViewSeg(view, action, todayLabel = '今日') {
