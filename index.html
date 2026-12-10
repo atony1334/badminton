@@ -124,6 +124,8 @@
     transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.34s ease;
   }
   .drawer.open { opacity: 1; transform: translateX(0); }
+  /* v25.2 字很大、選單比螢幕長時，不要把上方綠色區塊壓扁（flex 預設會縮），改成整個選單往下捲 */
+  .drawer > * { flex-shrink: 0; }
   @media (prefers-reduced-motion: reduce) { .page, .drawer { transition: none; } }
   .d-head { display: flex; justify-content: space-between; align-items: center; padding: 0 10px; }
   .d-avatar {
@@ -653,11 +655,10 @@
   .rank-top-seg { width: 100%; margin: 4px 0 14px; }
   .rank-priv-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--border); }
   .rank-priv-row:first-of-type { border-top: 0; }
-  .cal-sub { margin: 0 0 12px; padding: 12px 14px; border-radius: var(--radius-card, 16px); background: var(--surface); border: 1px solid var(--border); }
-  .cal-sub-h { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
-  .cal-sub-h svg { width: 18px; height: 18px; }
-  .cal-sub-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .cal-sub-btns a { text-align: center; justify-content: center; }
+  .cal-sub { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+  .cal-sub-main { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+  .cal-sub-main svg { width: 18px; height: 18px; }
+  .cal-sub-alt { flex: 0 0 auto; font-size: calc(13px * var(--fs, 1)); color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
   .rank-top-seg button { flex: 1; }
   .rank-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: var(--radius-l); overflow: hidden; }
   .rank-list li + li { border-top: 1px solid var(--floor); }
@@ -1817,7 +1818,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '25.0';
+const APP_VERSION = '25.2';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -5332,12 +5333,13 @@ function renderCalSubscribe() {
   }
   const webcal = `webcal://${path}`;
   const google = `https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcal)}`;
+  // v25.1 一顆按鈕：iPhone／iPad／Mac 用內建行事曆，其他（安卓、電腦）用 Google 日曆；另一種改成小字連結
+  const apple = isIOS() || /Macintosh/.test(navigator.userAgent);
+  const link = (href, html, cls) => `<a class="${cls}" data-action="ext" href="${escapeHtml(href)}"
+      ${href.startsWith('https:') ? 'target="_blank" rel="noopener"' : ''}>${html}</a>`;
   return `<div class="cal-sub">
-      <span class="cal-sub-h">${icon('calendar')}<b>訂閱我的羽球行事曆</b></span>
-      <div class="cal-sub-btns">
-        <a class="btn-outline" data-action="ext" href="${escapeHtml(webcal)}">iPhone 行事曆</a>
-        <a class="btn-outline" data-action="ext" href="${escapeHtml(google)}" target="_blank" rel="noopener">Google 日曆</a>
-      </div>
+      ${link(apple ? webcal : google, `${icon('calendar')}訂閱我的羽球行事曆`, 'btn-outline cal-sub-main')}
+      ${link(apple ? google : webcal, apple ? '改用 Google 日曆' : '改用 iPhone 行事曆', 'cal-sub-alt')}
     </div>`;
 }
 
