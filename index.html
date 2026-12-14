@@ -1870,7 +1870,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.7';
+const APP_VERSION = '26.8';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -5428,6 +5428,7 @@ function renderCalSubscribe() {
  * 每人場地費 = 總場地費 × 自己的時數 ÷ 所有人時數加總；一場都沒打的不列入 */
 const FEE_BALL_DEFAULT = 30;
 const FEE_MAX = 100000;
+const FEE_ROUND = 5;   // v26.8 每人金額湊到 5 元
 const fees = { saved: {}, mine: {}, signups: {}, busy: false };
 
 /** v26.3 場次自己的收費（開場次時填）；舊場次沒填就用球團管理的設定 */
@@ -5603,12 +5604,13 @@ function feeAmounts(d) {
   const names = Object.keys(d.people);
   const total = Math.round((d.unit || 0) * (d.courts || 0) * (d.hours || 0));
   const sumH = names.reduce((s, n) => s + (Number(d.people[n].h) || 0), 0);
-  // v26.6 每人各自四捨五入（時數一樣的人金額就一樣；加總可能和總額差幾塊）
+  // v26.8 每人金額（場地費＋球錢）四捨五入到 5 元，結尾一定是 0 或 5；時數和帶球一樣的人金額就一樣（加總可能和總額差幾塊）
   const rows = names.map((n) => {
     const p = d.people[n];
-    const court = sumH ? Math.round((total * (Number(p.h) || 0)) / sumH) : 0;
     const ball = p.ownBall ? 0 : (d.ball || 0);
-    return { n, h: Number(p.h) || 0, ownBall: Boolean(p.ownBall), paid: Boolean(p.paid), court, ball, amount: court + ball };
+    const raw = (sumH ? (total * (Number(p.h) || 0)) / sumH : 0) + ball;
+    const amount = raw > 0 ? Math.round(raw / FEE_ROUND) * FEE_ROUND : 0;
+    return { n, h: Number(p.h) || 0, ownBall: Boolean(p.ownBall), paid: Boolean(p.paid), court: amount - ball, ball, amount };
   });
   rows.sort((a, b) => a.n.localeCompare(b.n, 'zh-Hant'));
   return {
