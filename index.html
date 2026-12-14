@@ -1815,6 +1815,26 @@
   .fee-mine b { font-size: calc(22px * var(--fs, 1)); }
   .fee-mine em { margin-left: auto; font-style: normal; font-weight: 700; font-size: calc(13px * var(--fs, 1)); color: #C2410C; }
   .fee-mine em.ok { color: var(--court-dark); }
+  .fee-mine em.wait { color: #B45309; }
+  /* v26.12 未付／已付切換＋「確認中」小標籤（像折扣標籤一樣彈出來） */
+  .fee-mine { align-items: center; }
+  .fee-seg { margin-left: auto; overflow: visible; }
+  .fee-seg button { position: relative; padding: 6px 14px; font-size: calc(14px * var(--fs, 1)); overflow: visible; }
+  .fee-seg button:disabled { opacity: 1; }
+  .fee-seg.done button[aria-pressed="true"] { color: var(--court-dark); }
+  .fee-tag { position: absolute; right: -10px; top: -14px; padding: 2px 7px; border-radius: 999px; font-style: normal; white-space: nowrap;
+    font-size: calc(10px * var(--fs, 1)); font-weight: 800; line-height: 1.4; background: #F59E0B; color: #fff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); transform: rotate(8deg); pointer-events: none; z-index: 2; }
+  .fee-tag.pop { animation: fee-tag-pop 0.55s var(--ease-snap, cubic-bezier(0.34, 1.56, 0.64, 1)) both; }
+  @keyframes fee-tag-pop {
+    0% { transform: translateY(8px) scale(0.2) rotate(-20deg); opacity: 0; }
+    60% { transform: translateY(-2px) scale(1.15) rotate(12deg); opacity: 1; }
+    100% { transform: translateY(0) scale(1) rotate(8deg); }
+  }
+  @media (prefers-reduced-motion: reduce) { .fee-tag.pop { animation: none; } }
+  .fee-claimed { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: calc(11px * var(--fs, 1));
+    font-weight: 700; background: #FDE7C7; color: #9A3412; vertical-align: 2px; }
+  .fee-claim-note { margin: -6px 0 12px; text-align: right; font-size: calc(13px * var(--fs, 1)); color: #B45309; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -1870,7 +1890,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.9';
+const APP_VERSION = '26.12';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -2794,6 +2814,7 @@ const SESSION_BEFORE_CLOUD_KEY = 'badminton-session-before-cloud';   // 被雲�
 // 觀看者可以用的操作：只看、切換分頁、調整自己手機的外觀與語音
 const VIEWER_ACTIONS = new Set([
   'inbox-open', 'inbox-go',   // v22.0 通知中心
+  'fee-claim',   // v26.11 球友按「我已付款」
   'tab', 'settings-open', 'modal-close', 'set-group-toggle', 'drawer-open', 'drawer-close', 'drawer-go', 'set-appearance', 'set-font', 'set-theme', 'set-awake',
   'title-open', 'title-pop-close', 'player-open', 'roster-sort', 'network-mode', 'network-focus',
   'history-toggle', 'copy-lineup', 'report-open', 'report-share', 'force-update',
@@ -5429,7 +5450,7 @@ function renderCalSubscribe() {
 const FEE_BALL_DEFAULT = 30;
 const FEE_MAX = 100000;
 const FEE_ROUND = 5;   // v26.8 每人金額湊到 5 元
-const fees = { saved: {}, mine: {}, signups: {}, busy: false };
+const fees = { saved: {}, mine: {}, signups: {}, claims: {}, busy: false, popKey: null };   // claims[sid] = {名字: true}：球友按了「我已付款」
 
 /** v26.3 場次自己的收費（開場次時填）；舊場次沒填就用球團管理的設定 */
 function eventFee(ev, key) {
@@ -5645,6 +5666,11 @@ async function openFees(sid) {
       jobs.push(getDocs(collection(cloud.db, 'teams', cloud.teamId, 'events', ev.id, 'signups'))
         .then((snap) => { fees.signups[ev.id] = snap.docs.map((x) => Object.assign({ id: x.id }, x.data())); }));
     }
+    // v26.11 每人那份裡有沒有球友回報「已付」
+    jobs.push(cloud.fb.getDocs(cloud.fb.collection(cloud.db, 'teams', cloud.teamId, 'fees', sid, 'people')).then((ps) => {
+      fees.claims[sid] = {};
+      ps.docs.forEach((x) => { const v = x.data(); if (v.claimed && !v.paid) fees.claims[sid][v.name] = true; });
+    }).catch(() => { fees.claims[sid] = {}; }));
     const [snap] = await Promise.all(jobs);
     fees.saved[sid] = snap.exists() ? snap.data() : null;
   } catch (err) {
@@ -5685,9 +5711,10 @@ async function saveFees() {
     total: calc.total, people, updatedAt: serverTimestamp(), by: cloud.user ? cloud.user.uid : '',
   });
   calc.rows.forEach((r) => {
-    batch.set(feeRef(sid, 'people', profileId(r.n)), {
+    // merge：保留球友回報的 claimed；管理者勾了已付就把 claimed 清掉
+    batch.set(feeRef(sid, 'people', profileId(r.n)), Object.assign({
       name: r.n, date, h: r.h, court: r.court, ball: r.ball, amount: r.amount, paid: r.paid, updatedAt: serverTimestamp(),
-    });
+    }, r.paid ? { claimed: false } : {}), { merge: true });
   });
   // 之前存過、現在已經不在名單上的人（例如改過名字）：刪掉
   const before = fees.saved[sid] && fees.saved[sid].people ? Object.keys(fees.saved[sid].people) : [];
@@ -5697,6 +5724,8 @@ async function saveFees() {
   try {
     await batch.commit();
     fees.saved[sid] = { people };
+    calc.rows.forEach((r) => { if (r.paid && fees.claims[sid]) delete fees.claims[sid][r.n]; });
+    Object.keys(fees.mine).forEach((k) => { if (k.startsWith(`${sid}|`)) delete fees.mine[k]; });   // 自己手機上的快取重讀
     ui.feeDirty = false;
     showToast('已儲存收費');
   } catch (err) {
@@ -5763,7 +5792,7 @@ function renderFeesModal() {
         <th class="c"><label class="fee-all">已付<input type="checkbox" class="fee-check" data-fee-all="paid" ${c.rows.length && c.rows.every((r) => r.paid) ? 'checked' : ''} aria-label="全部已付"></label></th></tr></thead>
       <tbody>${c.rows.map((r) => `
         <tr class="${r.paid ? 'paid' : ''}">
-          <td>${escapeHtml(r.n)}</td>
+          <td>${escapeHtml(r.n)}${!r.paid && (fees.claims[sid] || {})[r.n] ? '<small class="fee-claimed">說已付</small>' : ''}</td>
           <td class="c"><span class="fee-step">
             <button data-action="fee-h-step" data-name="${escapeHtml(r.n)}" data-dir="-1" ${r.h <= 0 ? 'disabled' : ''} aria-label="${escapeHtml(r.n)} 少 0.5 小時">−</button>
             <b class="num">${r.h}</b>
@@ -5775,6 +5804,7 @@ function renderFeesModal() {
         </tr>`).join('')}</tbody>
     </table>
     <p class="fee-sum num">合計 ${money(c.sum)}・已收 ${money(c.got)}（${c.rows.filter((r) => r.paid).length}/${c.rows.length} 人）</p>
+    ${(() => { const n = c.rows.filter((r) => !r.paid && (fees.claims[sid] || {})[r.n]).length; return n ? `<p class="fee-claim-note">${n} 人說已付，確認後勾「已付」再儲存</p>` : ''; })()}
     <button class="btn-primary btn-block" data-action="fees-save" ${fees.busy || !ui.feeDirty ? 'disabled' : ''}>${fees.busy ? '儲存中…' : ui.feeDirty ? '儲存' : '已儲存'}</button>
     ${back}`;
 }
@@ -5791,12 +5821,40 @@ function myFeeLine(sid) {
     cloud.fb.getDoc(cloud.fb.doc(cloud.db, 'teams', teamId, 'fees', sid, 'people', profileId(name)))
       .then((snap) => { fees.mine[key] = snap.exists() ? snap.data() : false; })
       .catch(() => { fees.mine[key] = false; })
-      .then(() => { if (fees.mine[key] && ui.ranksOpen) renderModal(); });
+      .then(() => { if (fees.mine[key] && (ui.ranksOpen || ui.pastId)) renderModal(); });
     return '';
   }
   if (!got) return '';
+  // v26.12 未付／已付切換（灰色軌道＋白色滑塊）；切到已付會跳出「確認中」小標籤，管理者在收費頁勾已付才算確認
+  const on = Boolean(got.paid || got.claimed);
+  const lock = got.paid ? 'disabled' : '';
+  const tag = got.paid ? '' : got.claimed ? `<i class="fee-tag ${fees.popKey === key ? 'pop' : ''}">確認中</i>` : '';
   return `<div class="fee-mine"><span>這天要付</span><b class="num">$${Number(got.amount || 0).toLocaleString('en-US')}</b>
-      <em class="${got.paid ? 'ok' : ''}">${got.paid ? '已付' : '未付'}</em></div>`;
+      <div class="seg fee-seg ${got.paid ? 'done' : ''}" role="group" aria-label="付款狀態 ${escapeHtml(sid)}">
+        <button data-action="fee-claim" data-id="${escapeHtml(sid)}" data-value="0" aria-pressed="${!on}" ${lock}>未付</button>
+        <button data-action="fee-claim" data-id="${escapeHtml(sid)}" data-value="1" aria-pressed="${on}" ${lock}>已付${tag}</button>
+      </div></div>`;
+}
+
+/** 球友切換已付／未付（管理者確認前都可以切回未付） */
+async function claimFeePaid(sid, want) {
+  const name = myName();
+  const key = `${sid}|${name}`;
+  const got = fees.mine[key];
+  if (!got || got.paid || Boolean(got.claimed) === want) return;
+  got.claimed = want;   // 先切換畫面，滑塊和標籤馬上動
+  fees.popKey = want ? key : null;
+  renderModal();
+  setTimeout(() => { if (fees.popKey === key) fees.popKey = null; }, 700);
+  try {
+    await cloud.fb.updateDoc(cloud.fb.doc(cloud.db, 'teams', currentTeamId(), 'fees', sid, 'people', profileId(name)),
+      { claimed: want, claimedAt: cloud.fb.serverTimestamp() });
+  } catch (err) {
+    got.claimed = !want;
+    fees.popKey = null;
+    showToast(err && err.code === 'permission-denied' ? '回報失敗：規則還沒更新' : cloudErrorText(err));
+    renderModal();
+  }
 }
 
 /* ---------- 月曆 ---------- */
@@ -7148,7 +7206,7 @@ function renderSettingsSection(key) {
  * 畫面上會改到今天資料的按鈕（刪除紀錄、改勝負、開個人頁…）一律拿掉，只能看。
  */
 // v19.15 加 player-open（「看個人頁」之前被拿掉 data-action，按了沒反應）
-const PAST_ALLOWED_ACTIONS = new Set(['fees-open', 'network-mode', 'network-focus', 'history-toggle', 'modal-close', 'past-back', 'title-open', 'player-open']);
+const PAST_ALLOWED_ACTIONS = new Set(['fees-open', 'fee-claim', 'network-mode', 'network-focus', 'history-toggle', 'modal-close', 'past-back', 'title-open', 'player-open']);
 const past = { cache: {}, loading: null, error: '' };
 
 function pastDateText(t) {
@@ -7264,6 +7322,7 @@ function renderPastSessionModal() {
     <h3>${pastDateText(starts.length ? Math.min(...starts) : Date.now())}</h3>
     <p class="sub" style="margin:0 0 10px">${span}${day.players.length} 人・${day.history.length} 場・${MODE_LABEL[day.mode] || ''}</p>
     ${renderPastRename(day)}
+    ${myFeeLine(id)}
     ${!cloud.viewer && cloudReady() && day.history.length ? `<button class="btn-outline btn-block past-fee" data-action="fees-open" data-id="${escapeHtml(id)}">收費</button>` : ''}
     ${canResumePast(id) ? `<button class="btn-outline btn-block past-resume" data-action="past-resume" data-id="${escapeHtml(id)}">
       ${state.sessionId === id ? '繼續這天的排場' : '接續這天繼續排場'}</button>` : ''}
@@ -14085,6 +14144,7 @@ function handleAction(el) {
     case 'fees-open': fees.forEvent = null; openFees(el.dataset.id || state.sessionId); sessionChanged = false; break;
     case 'fees-event': openFeesForEvent(signup.events.find((e) => e.id === el.dataset.id)); sessionChanged = false; break;
     case 'fees-save': saveFees(); sessionChanged = false; break;
+    case 'fee-claim': claimFeePaid(el.dataset.id, el.dataset.value === '1'); sessionChanged = false; break;
     case 'fee-h-step': {   // v26.2 時數 −／＋ 0.5 小時
       const p = ui.feeDraft && ui.feeDraft.people[el.dataset.name];
       if (p) {
