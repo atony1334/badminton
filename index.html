@@ -1778,11 +1778,18 @@
   .ev-me-time.light select { background: var(--soft-green); color: var(--ink); }
   .ev-time-tag { margin-left: 6px; font-size: calc(12px * var(--fs, 1)); color: var(--muted); font-weight: 500; }
   .ended-fee, .past-fee { margin: 0 0 12px; }
-  .fee-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 12px; margin-bottom: 12px; border-radius: 14px; background: var(--soft-green); color: var(--on-soft-green, var(--ink)); }
+  .fee-top { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 14px; background: var(--soft-green); color: var(--on-soft-green, var(--ink)); }
+  .fee-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .fee-top label { gap: 2px; }
+  .fee-top .fee-line input { width: 42px; padding: 6px 2px; }
+  .fee-top .fee-line .fee-money { width: 58px; }
+  .fee-top span { white-space: nowrap; font-size: calc(14px * var(--fs, 1)); }
+  .fee-top label > span:last-child { margin-left: 2px; }
+  .fee-top .fee-total { align-self: flex-end; }
   .fee-top label { display: inline-flex; align-items: center; gap: 4px; }
   .fee-top input { width: 62px; padding: 6px 6px; text-align: center; }
   .fee-top i { font-style: normal; opacity: 0.7; }
-  .fee-top b { margin-left: auto; font-size: calc(18px * var(--fs, 1)); }
+  .fee-top b { font-size: calc(20px * var(--fs, 1)); }
   .fee-table { width: 100%; border-collapse: collapse; font-size: calc(15px * var(--fs, 1)); }
   .fee-table th { font-size: calc(12px * var(--fs, 1)); font-weight: 500; color: var(--muted); text-align: left; padding: 0 4px 6px; }
   .fee-table td { padding: 6px 4px; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); vertical-align: middle; }
@@ -1863,7 +1870,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.3';
+const APP_VERSION = '26.4';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -5608,7 +5615,12 @@ function feeAmounts(d) {
     return { n, h: Number(p.h) || 0, ownBall: Boolean(p.ownBall), paid: Boolean(p.paid), court, ball, amount: court + ball };
   });
   rows.sort((a, b) => a.n.localeCompare(b.n, 'zh-Hant'));
-  return { total, rows, sum: rows.reduce((s, r) => s + r.amount, 0), got: rows.filter((r) => r.paid).reduce((s, r) => s + r.amount, 0) };
+  return {
+    total, rows,
+    ballCount: rows.filter((r) => !r.ownBall).length,   // 要付球錢的人數（沒勾帶球的）
+    sum: rows.reduce((s, r) => s + r.amount, 0),
+    got: rows.filter((r) => r.paid).reduce((s, r) => s + r.amount, 0),
+  };
 }
 
 function feeDay(sid) {
@@ -5642,12 +5654,11 @@ async function openFees(sid) {
   if (ui.feesFor !== sid) return;
   const base = feeDefaults(day);
   const saved = fees.saved[sid];
-  // 單價、球錢：有場次就照場次（場次改價會跟著變），沒有場次才用存過的
-  const hasEv = Boolean(feeEventFor(day));
+  // 單價、球錢：存過就照存的（收費頁可以改），沒存過用場次的（場次沒填用球團設定）
   const draft = saved ? Object.assign({}, base, {
     courts: saved.courts, hours: saved.hours,
-    unit: hasEv ? base.unit : (saved.unit || base.unit),
-    ball: hasEv || saved.ball === undefined ? base.ball : saved.ball,
+    unit: saved.unit || base.unit,
+    ball: saved.ball === undefined ? base.ball : saved.ball,
   }) : base;
   // 存過的人照存的；後來才加的人用預設
   draft.people = Object.assign({}, base.people);
@@ -5703,6 +5714,8 @@ document.addEventListener('change', (e) => {
   const num = (v, max) => Math.max(0, Math.min(max, Number(v) || 0));
   if (el.dataset.fee === 'courts') d.courts = Math.round(num(el.value, 50));
   else if (el.dataset.fee === 'hours') d.hours = roundHalf(num(el.value, 24));
+  else if (el.dataset.fee === 'unit') d.unit = Math.round(num(el.value, FEE_MAX));   // v26.4 收費頁也能改單價、球錢（只改這天）
+  else if (el.dataset.fee === 'ball') d.ball = Math.round(num(el.value, FEE_MAX));
   else if (el.dataset.feeH !== undefined && d.people[el.dataset.feeH]) d.people[el.dataset.feeH].h = roundHalf(num(el.value, 24));
   else if (el.dataset.feeBall !== undefined && d.people[el.dataset.feeBall]) d.people[el.dataset.feeBall].ownBall = el.checked;
   else if (el.dataset.feePaid !== undefined && d.people[el.dataset.feePaid]) d.people[el.dataset.feePaid].paid = el.checked;
@@ -5729,12 +5742,20 @@ function renderFeesModal() {
     : `<p class="cloud-error">還沒設定場地費單價。</p>
       <button class="btn-outline btn-block" data-action="drawer-go" data-target="cloud">到球團管理設定</button>`}
     <div class="fee-top">
-      <label><input type="number" inputmode="numeric" min="0" max="50" data-fee="courts" value="${d.courts}"><span>面</span></label>
-      <i>×</i>
-      <label><input type="number" inputmode="decimal" min="0" max="24" step="0.5" data-fee="hours" value="${d.hours}"><span>小時</span></label>
-      <i>×</i>
-      <span class="num">${money(d.unit)}</span>
-      <b class="num">＝ ${money(c.total)}</b>
+      <div class="fee-line">
+        <label><input type="number" inputmode="numeric" min="0" max="50" data-fee="courts" value="${d.courts}"><span>面</span></label>
+        <i>×</i>
+        <label><input type="number" inputmode="decimal" min="0" max="24" step="0.5" data-fee="hours" value="${d.hours}"><span>小時</span></label>
+        <i>×</i>
+        <label>$<input type="number" inputmode="numeric" min="0" data-fee="unit" value="${d.unit || ''}" placeholder="0" class="fee-money"><span>（單場）</span></label>
+      </div>
+      <div class="fee-line">
+        <i>＋</i>
+        <label>$<input type="number" inputmode="numeric" min="0" data-fee="ball" value="${d.ball}" class="fee-money"><span>（球錢）</span></label>
+        <i>×</i>
+        <span class="num">${c.ballCount} 人</span>
+      </div>
+      <b class="fee-total num">＝ ${money(c.sum)}</b>
     </div>
     <table class="fee-table">
       <thead><tr><th>名字</th><th class="c">時數</th>
@@ -5750,7 +5771,7 @@ function renderFeesModal() {
             <button data-action="fee-h-step" data-name="${escapeHtml(r.n)}" data-dir="1" ${r.h >= 24 ? 'disabled' : ''} aria-label="${escapeHtml(r.n)} 多 0.5 小時">＋</button>
           </span></td>
           <td class="c"><input type="checkbox" class="fee-check" data-fee-ball="${escapeHtml(r.n)}" ${r.ownBall ? 'checked' : ''} aria-label="${escapeHtml(r.n)} 有帶球"></td>
-          <td class="r num">${money(r.amount)}${r.ball ? `<small>含球 ${r.ball}</small>` : ''}</td>
+          <td class="r num">${money(r.amount)}</td>
           <td class="c"><input type="checkbox" class="fee-check" data-fee-paid="${escapeHtml(r.n)}" ${r.paid ? 'checked' : ''} aria-label="${escapeHtml(r.n)} 已付"></td>
         </tr>`).join('')}</tbody>
     </table>
