@@ -1890,7 +1890,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.12';
+const APP_VERSION = '26.13';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -3493,6 +3493,7 @@ function startViewer() {
 
 /** 離開球團頁：停掉這個球團的所有即時連線，清掉它的資料 */
 function stopViewer() {
+  stopFeeWatches();   // v26.13
   if (viewerSync.unsub) viewerSync.unsub();
   clearInterval(viewerSync.timer);
   Object.assign(viewerSync, { unsub: null, timer: null, lastJson: '', checking: false });
@@ -5450,7 +5451,14 @@ function renderCalSubscribe() {
 const FEE_BALL_DEFAULT = 30;
 const FEE_MAX = 100000;
 const FEE_ROUND = 5;   // v26.8 每人金額湊到 5 元
-const fees = { saved: {}, mine: {}, signups: {}, claims: {}, busy: false, popKey: null };   // claims[sid] = {名字: true}：球友按了「我已付款」
+const fees = { saved: {}, mine: {}, mineWatch: {}, signups: {}, claims: {}, busy: false, popKey: null };
+
+/** 換球團或離開時停掉「我的費用」監聽 */
+function stopFeeWatches() {
+  Object.values(fees.mineWatch).forEach((stop) => { try { stop(); } catch (err) { /* 已停 */ } });
+  fees.mineWatch = {};
+  fees.mine = {};
+}   // claims[sid] = {名字: true}：球友按了「我已付款」
 
 /** v26.3 場次自己的收費（開場次時填）；舊場次沒填就用球團管理的設定 */
 function eventFee(ev, key) {
@@ -5725,7 +5733,6 @@ async function saveFees() {
     await batch.commit();
     fees.saved[sid] = { people };
     calc.rows.forEach((r) => { if (r.paid && fees.claims[sid]) delete fees.claims[sid][r.n]; });
-    Object.keys(fees.mine).forEach((k) => { if (k.startsWith(`${sid}|`)) delete fees.mine[k]; });   // 自己手機上的快取重讀
     ui.feeDirty = false;
     showToast('已儲存收費');
   } catch (err) {
@@ -5816,12 +5823,16 @@ function myFeeLine(sid) {
   const key = `${sid}|${name}`;
   const got = fees.mine[key];
   if (got === undefined) {
+    // v26.13 用即時監聽：管理者在別支手機確認（或改金額）時，這裡馬上更新，「確認中」就會消失
     fees.mine[key] = null;
     const teamId = currentTeamId();
-    cloud.fb.getDoc(cloud.fb.doc(cloud.db, 'teams', teamId, 'fees', sid, 'people', profileId(name)))
-      .then((snap) => { fees.mine[key] = snap.exists() ? snap.data() : false; })
-      .catch(() => { fees.mine[key] = false; })
-      .then(() => { if (fees.mine[key] && (ui.ranksOpen || ui.pastId)) renderModal(); });
+    const ref = cloud.fb.doc(cloud.db, 'teams', teamId, 'fees', sid, 'people', profileId(name));
+    const refresh = () => { if (ui.ranksOpen || ui.pastId) renderModal(); };
+    fees.mineWatch[key] = cloud.fb.onSnapshot(ref, (snap) => {
+      const prev = fees.mine[key];
+      fees.mine[key] = snap.exists() ? snap.data() : false;
+      if (prev || fees.mine[key]) refresh();
+    }, () => { fees.mine[key] = false; });
     return '';
   }
   if (!got) return '';
