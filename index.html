@@ -1870,7 +1870,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.4';
+const APP_VERSION = '26.5';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -10038,7 +10038,7 @@ function todayTitles() {
     add('🌟', '開門紅', first.winners.join('、'), `贏下今天第一場（#${displayNo(first)}）`);
   }
 
-  // 🔥 連勝王 / 🌍 非洲酋長 / 🧯 連勝終結者：沒記勝負的場次不中斷連勝或連敗
+  // 🔥 連勝王 / 🧯 連勝終結者：沒記勝負的場次不中斷連勝或連敗
   const winRun = {};
   const loseRun = {};
   const bestWin = {};
@@ -10258,7 +10258,7 @@ function todayTitles() {
   });
   if (comeback) add('🔄', '逆轉人生', comeback.name, `連敗 ${comeback.lose} 場後連勝 ${comeback.win} 場`);
 
-  // 👑 勝率王：至少記錄 3 場勝負（勝率資料也供非洲酋長使用）
+  // 👑 勝率王：至少記錄 3 場勝負
   const rate = {};
   todayStats().filter((r) => r.games >= 3).forEach((r) => { rate[r.name] = Math.round((r.wins / r.games) * 100); });
   const rates = Object.values(rate);
@@ -10353,19 +10353,7 @@ function todayTitles() {
     add('🎲', '爆冷王', joinNames(upsetBest.names), `爆冷贏了 ${upsetBest.value} 場，最低賽前勝率 ${Math.round(low * 100)}%`);
   }
 
-  // 🌍 非洲酋長（含我就爛）：最長連敗至少 3 場；沒有人連敗 3 場時，頒給勝率最低的人
-  const losing = topBy(bestLose, 3);
-  const rateText = (n) => (rate[n] !== undefined ? `，勝率 ${rate[n]}%` : '');
-  if (losing) {
-    // 同樣連敗時，勝率較低的人優先
-    const minRate = Math.min(...losing.names.map((n) => (rate[n] === undefined ? 101 : rate[n])));
-    const chiefs = losing.names.filter((n) => (rate[n] === undefined ? 101 : rate[n]) === minRate);
-    add('🌍', '非洲酋長', joinNames(chiefs), `最長連敗 ${losing.value} 場${rateText(chiefs[0])}`);
-  } else if (spread > 0) {
-    const low = Math.min(...rates);
-    const names = Object.keys(rate).filter((n) => rate[n] === low);
-    add('🌍', '非洲酋長', joinNames(names), `勝率 ${low}%`);
-  }
+  // v26.5 拿掉「非洲酋長」（使用者要求）
 
   /* ===================== 隱藏成就 ===================== */
   const everyone = Array.from(new Set(chrono.flatMap((h) => h.teamA.concat(h.teamB))));
@@ -10485,7 +10473,6 @@ const TITLE_RULES = {
   連勝終結者: '打斷別人 3 連勝以上的人。',
   逆轉人生: '連敗至少 2 場後，緊接著連勝至少 2 場；取反彈最大的那一段。',
   勝率王: '勝率最高的人，至少記錄 3 場勝負；同勝率時比勝場。',
-  非洲酋長: '今天最長的連敗，至少 3 場；同樣連敗時勝率低者優先。沒有人連敗 3 場時，頒給勝率最低的人（至少記錄 3 場勝負）。',
   第一個沒電: '今天最早把體力打到 0 的人。',
   天時地利人和: '開打時兩隊平均體力相差 20 以上，體力較滿的一隊贏球；贏最多場的人，至少 2 場。',
   鎖血戰士: '體力劣勢時還贏球：開打時自己體力不到 30，或自己這隊平均體力比對手少 20 以上。贏最多場的人；體力歸零還贏的場次會另外註明。',
@@ -12331,8 +12318,21 @@ document.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'announce-text') ui.annDraft = e.target.value;
 });
 
+/** v26.5 管理者：已經過了打球那天、而且已存入長期紀錄 → 直接清掉排場回到選人畫面
+ *  （要收費或查看就到歷史球局；還沒存入的不清，避免紀錄不見） */
+function autoClearPassedDay() {
+  if (cloud.viewer || !cloudReady() || showHome()) return;
+  if (!state.dayEnded || !state.archived || !state.players.length || !endedDayPassed()) return;
+  startNewDay();
+  ui.tab = 'courts';
+  ui.dayNewArmed = false;
+  saveSession();
+  showToast('上一次的排場已收進歷史球局');
+}
+
 function render() {
   try { ensureInboxWatch(); } catch (err) { /* 雲端還沒準備好 */ }
+  autoClearPassedDay();
   if (!uiThemeApplied) { uiThemeApplied = true; applyUiTheme(); }   // v16.0 第一次畫面時套用自己手機的配色
   ensureMyProfileWatch();
   syncMyProfileToTeam();
