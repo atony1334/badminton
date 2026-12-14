@@ -1870,7 +1870,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.6';
+const APP_VERSION = '26.7';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -5583,9 +5583,9 @@ function feeDefaults(day) {
   const people = {};
   players.forEach((p) => {
     const s = list.find((x) => x.name === p.n);
-    const own = Number.isFinite(p.first) ? roundHalf((p.last - p.first) / 3600000) : 0;
+    // v26.7 沒有場次時間時，大家都用當天總時數（第一場開打到最後一場結束），晚到早走再由管理者調
     const h = s && (s.from || s.to) ? clockHours(s.from || ev.start, s.to || ev.end)
-      : evHours || Math.max(own, 0.5);
+      : evHours || Math.max(span, 0.5);
     people[p.n] = { h, ownBall: false, paid: false };
   });
   return {
