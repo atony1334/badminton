@@ -1788,7 +1788,13 @@
   .fee-table td { padding: 6px 4px; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); vertical-align: middle; }
   .fee-table .r { text-align: right; }
   .fee-table td.r small { display: block; font-size: calc(11px * var(--fs, 1)); color: var(--muted); }
-  .fee-table input[type="number"] { width: 58px; padding: 5px 4px; text-align: center; }
+  .fee-table th.c, .fee-table td.c { text-align: center; }
+  .fee-all { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; }
+  .fee-step { display: inline-flex; align-items: center; gap: 2px; border-radius: 999px; background: var(--soft-green); padding: 2px; }
+  .fee-step button { width: 30px; height: 30px; padding: 0; border-radius: 50%; background: var(--court-dark); color: #fff;
+    font-size: calc(17px * var(--fs, 1)); font-weight: 700; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+  .fee-step button:disabled { opacity: 0.3; }
+  .fee-step b { min-width: 2.2em; text-align: center; font-size: calc(19px * var(--fs, 1)); color: var(--on-soft-green, var(--ink)); }
   .fee-table tr.paid td:first-child, .fee-table tr.paid td.r { color: var(--muted); }
   /* 方形勾選框（全域 checkbox 是滑動開關，表格裡太寬） */
   input.fee-check { width: 24px; height: 24px; border-radius: 7px; background: color-mix(in srgb, var(--ink) 12%, transparent); vertical-align: middle; }
@@ -1857,7 +1863,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.1';
+const APP_VERSION = '26.3';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -4964,6 +4970,7 @@ function newEventForm(ev) {
       venue: ev.venue || '', place: ev.place || '', note: ev.note || '', courts: Number(ev.courts) || 1,
       cap: eventCap(ev),
       capAuto: eventCap(ev) === (Number(ev.courts) || 1) * SIGNUP_PER_COURT,
+      feeUnit: eventFee(ev, 'feeUnit'), feeBall: eventFee(ev, 'feeBall'),   // v26.3
     };
     return;
   }
@@ -4973,6 +4980,7 @@ function newEventForm(ev) {
     editId: null, date: localDateKey(), start: last.start || '19:00', end: last.end || '22:00',
     venue: last.venue || '', place: last.place || '', note: '', courts: Number(last.courts) || 2,
     cap: (Number(last.courts) || 2) * SIGNUP_PER_COURT, capAuto: true,
+    feeUnit: cloud.feeUnit || 0, feeBall: cloud.feeBall === undefined ? FEE_BALL_DEFAULT : cloud.feeBall,   // v26.3 預設用球團管理的設定
     repeat: { on: false, days: [], weeks: REPEAT_WEEKS_DEFAULT },
   };
 }
@@ -5046,6 +5054,8 @@ async function saveEventForm() {
     note: String(f.note || '').trim().slice(0, 200),
     courts,
     cap: Math.max(1, Math.min(SIGNUP_CAP_MAX, Number(f.cap) || courts * SIGNUP_PER_COURT)),
+    feeUnit: Math.max(0, Math.min(FEE_MAX, Math.round(Number(f.feeUnit) || 0))),   // v26.3 這場的收費
+    feeBall: Math.max(0, Math.min(FEE_MAX, Math.round(Number(f.feeBall) || 0))),
     updatedAt: serverTimestamp(),
   };
   signup.busy = true;
@@ -5413,6 +5423,13 @@ const FEE_BALL_DEFAULT = 30;
 const FEE_MAX = 100000;
 const fees = { saved: {}, mine: {}, signups: {}, busy: false };
 
+/** v26.3 場次自己的收費（開場次時填）；舊場次沒填就用球團管理的設定 */
+function eventFee(ev, key) {
+  const v = ev ? Number(ev[key]) : NaN;
+  if (ev && ev[key] !== undefined && Number.isFinite(v) && v >= 0) return Math.round(v);
+  return key === 'feeUnit' ? (cloud.feeUnit || 0) : (cloud.feeBall === undefined ? FEE_BALL_DEFAULT : cloud.feeBall);
+}
+
 function teamFeeNum(data, key, fallback) {
   const v = data ? Number(data[key]) : NaN;
   return Number.isFinite(v) && v >= 0 && v <= FEE_MAX ? Math.round(v) : fallback;
@@ -5531,7 +5548,21 @@ function feeDayDate(day) {
 
 function feeEventFor(day) {
   const key = feeDayDate(day);
-  return signup.events.find((ev) => ev.date === key) || null;
+  const picked = fees.forEvent && signup.events.find((ev) => ev.id === fees.forEvent && ev.date === key);
+  return picked || signup.events.find((ev) => ev.date === key) || null;
+}
+
+/** v26.3 從場次頁打開收費：找這天的排場紀錄（今天的排場，或存入長期紀錄的那天） */
+async function openFeesForEvent(ev) {
+  if (!ev) return;
+  fees.forEvent = ev.id;
+  if (state.history.length && feeDayDate(state) === ev.date) { openFees(state.sessionId); return; }
+  if (ranksStale()) await loadRanks();
+  const s = rankSessions().filter((x) => localDateKey(x.date || 0) === ev.date).sort((a, b) => (b.date || 0) - (a.date || 0))[0];
+  if (!s) { showToast('這天還沒有存入的排場紀錄'); return; }
+  if (!past.cache[s.sessionId]) await loadPastDay(s.sessionId);
+  if (!past.cache[s.sessionId]) { showToast(pastDayLoad.error || '讀不到這天的紀錄'); return; }
+  openFees(s.sessionId);
 }
 
 /** 沒存過的預設值 */
@@ -5554,8 +5585,8 @@ function feeDefaults(day) {
     eventId: ev ? ev.id : '',
     courts: ev ? Number(ev.courts) || (day.courts || []).length : (day.courts || []).length,
     hours: evHours || Math.max(span, 0.5),
-    unit: cloud.feeUnit || 0,
-    ball: cloud.feeBall === undefined ? FEE_BALL_DEFAULT : cloud.feeBall,
+    unit: eventFee(ev, 'feeUnit'),
+    ball: eventFee(ev, 'feeBall'),
     people,
   };
 }
@@ -5611,8 +5642,12 @@ async function openFees(sid) {
   if (ui.feesFor !== sid) return;
   const base = feeDefaults(day);
   const saved = fees.saved[sid];
+  // 單價、球錢：有場次就照場次（場次改價會跟著變），沒有場次才用存過的
+  const hasEv = Boolean(feeEventFor(day));
   const draft = saved ? Object.assign({}, base, {
-    courts: saved.courts, hours: saved.hours, unit: saved.unit || base.unit, ball: saved.ball === undefined ? base.ball : saved.ball,
+    courts: saved.courts, hours: saved.hours,
+    unit: hasEv ? base.unit : (saved.unit || base.unit),
+    ball: hasEv || saved.ball === undefined ? base.ball : saved.ball,
   }) : base;
   // 存過的人照存的；後來才加的人用預設
   draft.people = Object.assign({}, base.people);
@@ -5671,6 +5706,9 @@ document.addEventListener('change', (e) => {
   else if (el.dataset.feeH !== undefined && d.people[el.dataset.feeH]) d.people[el.dataset.feeH].h = roundHalf(num(el.value, 24));
   else if (el.dataset.feeBall !== undefined && d.people[el.dataset.feeBall]) d.people[el.dataset.feeBall].ownBall = el.checked;
   else if (el.dataset.feePaid !== undefined && d.people[el.dataset.feePaid]) d.people[el.dataset.feePaid].paid = el.checked;
+  else if (el.dataset.feeAll === 'ownBall' || el.dataset.feeAll === 'paid') {   // v26.2 表頭全選／全部取消
+    Object.values(d.people).forEach((p) => { p[el.dataset.feeAll] = el.checked; });
+  }
   else return;
   ui.feeDirty = true;
   renderModal();
@@ -5687,7 +5725,8 @@ function renderFeesModal() {
   const c = feeAmounts(d);
   const money = (n) => `$${n.toLocaleString('en-US')}`;
   return `${head}
-    ${d.unit ? '' : `<p class="cloud-error">還沒設定場地費單價。</p>
+    ${d.unit ? '' : d.eventId ? '<p class="cloud-error">這個場次還沒填場地費，請到場次的「編輯場次」填。</p>'
+    : `<p class="cloud-error">還沒設定場地費單價。</p>
       <button class="btn-outline btn-block" data-action="drawer-go" data-target="cloud">到球團管理設定</button>`}
     <div class="fee-top">
       <label><input type="number" inputmode="numeric" min="0" max="50" data-fee="courts" value="${d.courts}"><span>面</span></label>
@@ -5698,14 +5737,21 @@ function renderFeesModal() {
       <b class="num">＝ ${money(c.total)}</b>
     </div>
     <table class="fee-table">
-      <thead><tr><th>名字</th><th>時數</th><th>帶球</th><th class="r">金額</th><th>已付</th></tr></thead>
+      <thead><tr><th>名字</th><th class="c">時數</th>
+        <th class="c"><label class="fee-all">帶球<input type="checkbox" class="fee-check" data-fee-all="ownBall" ${c.rows.length && c.rows.every((r) => r.ownBall) ? 'checked' : ''} aria-label="全部都有帶球"></label></th>
+        <th class="r">金額</th>
+        <th class="c"><label class="fee-all">已付<input type="checkbox" class="fee-check" data-fee-all="paid" ${c.rows.length && c.rows.every((r) => r.paid) ? 'checked' : ''} aria-label="全部已付"></label></th></tr></thead>
       <tbody>${c.rows.map((r) => `
         <tr class="${r.paid ? 'paid' : ''}">
           <td>${escapeHtml(r.n)}</td>
-          <td><input type="number" inputmode="decimal" min="0" max="24" step="0.5" data-fee-h="${escapeHtml(r.n)}" value="${r.h}" aria-label="${escapeHtml(r.n)} 的時數"></td>
-          <td><input type="checkbox" class="fee-check" data-fee-ball="${escapeHtml(r.n)}" ${r.ownBall ? 'checked' : ''} aria-label="${escapeHtml(r.n)} 有帶球"></td>
+          <td class="c"><span class="fee-step">
+            <button data-action="fee-h-step" data-name="${escapeHtml(r.n)}" data-dir="-1" ${r.h <= 0 ? 'disabled' : ''} aria-label="${escapeHtml(r.n)} 少 0.5 小時">−</button>
+            <b class="num">${r.h}</b>
+            <button data-action="fee-h-step" data-name="${escapeHtml(r.n)}" data-dir="1" ${r.h >= 24 ? 'disabled' : ''} aria-label="${escapeHtml(r.n)} 多 0.5 小時">＋</button>
+          </span></td>
+          <td class="c"><input type="checkbox" class="fee-check" data-fee-ball="${escapeHtml(r.n)}" ${r.ownBall ? 'checked' : ''} aria-label="${escapeHtml(r.n)} 有帶球"></td>
           <td class="r num">${money(r.amount)}${r.ball ? `<small>含球 ${r.ball}</small>` : ''}</td>
-          <td><input type="checkbox" class="fee-check" data-fee-paid="${escapeHtml(r.n)}" ${r.paid ? 'checked' : ''} aria-label="${escapeHtml(r.n)} 已付"></td>
+          <td class="c"><input type="checkbox" class="fee-check" data-fee-paid="${escapeHtml(r.n)}" ${r.paid ? 'checked' : ''} aria-label="${escapeHtml(r.n)} 已付"></td>
         </tr>`).join('')}</tbody>
     </table>
     <p class="fee-sum num">合計 ${money(c.sum)}・已收 ${money(c.got)}（${c.rows.filter((r) => r.paid).length}/${c.rows.length} 人）</p>
@@ -6151,6 +6197,7 @@ function renderSignupAdminTools(ev) {
         ${renderCalButton(ev, '行事曆')}
         <button class="btn-outline" data-action="event-status" data-value="${ev.status === 'open' ? 'closed' : 'open'}">
           ${ev.status === 'open' ? '截止報名' : '重新開放'}</button>
+        ${ev.date <= localDateKey() ? `<button class="btn-outline" data-action="fees-event" data-id="${escapeHtml(ev.id)}">收費</button>` : ''}
       </div>
       <div class="ev-add">
         <input type="text" id="signup-add" maxlength="${SIGNUP_NAME_MAX}" placeholder="幫人報名：輸入名字" value="${escapeHtml(ui.signupAdd || '')}">
@@ -6293,6 +6340,14 @@ function renderEventFormModal() {
       <p class="sub">${f.capAuto
         ? `預設每面場 ${SIGNUP_PER_COURT} 人，會跟著場地數變；`
         : `已手動設定（每面場 ${SIGNUP_PER_COURT} 人是 ${f.courts * SIGNUP_PER_COURT} 人），改場地數不會自動變；`}額滿後報名的人排候補。${renderCapWarning(f)}</p>
+      <div class="row">
+        <span class="label">場地費</span>
+        <span class="fee-set">$<input type="number" inputmode="numeric" min="0" id="ev-feeUnit" value="${f.feeUnit || ''}" placeholder="0" aria-label="每面每小時場地費"><small>／面／小時</small></span>
+      </div>
+      <div class="row">
+        <span class="label">沒帶球加收</span>
+        <span class="fee-set">$<input type="number" inputmode="numeric" min="0" id="ev-feeBall" value="${f.feeBall}" aria-label="沒帶球加收"><small>／人</small></span>
+      </div>
       ${renderRepeatBox(f)}
       <label class="label" for="ev-note">備註（選填）</label>
       <textarea id="ev-note" maxlength="200" placeholder="例如：場地費 150 元，請自備球">${escapeHtml(f.note)}</textarea>
@@ -11805,6 +11860,7 @@ const MODAL_PAGES = [
   ['avatar-crop', () => ui.avatarCrop, () => renderAvatarCropModal(), 3],
   ['copy', () => ui.copyText, () => renderCopyModal(), 4],
   ['report', () => ui.report, () => renderReportModal(), 1],
+  ['fees', () => ui.feesFor, () => renderFeesModal(), 3],   // v26.0 收費（要排在場次頁、歷史球局前面，才會疊在它們上面）
   ['signup-profile', () => ui.profileName && ui.profileFrom === 'signup', () => renderPlayerModal(), 3],   // v13.10 從場次點名字進來
   ['past-profile', () => ui.profileName && ui.profileFrom === 'past', () => renderPlayerModal(), 3],   // v19.15 從歷史球局點名字
   ['profile', () => ui.profileName, () => renderPlayerModal(), 2],
@@ -11814,7 +11870,6 @@ const MODAL_PAGES = [
   ['signup-form', () => ui.signupForm, () => renderEventFormModal(), 3],
   ['signup-event', () => ui.signupId, () => renderSignupEventModal(), 2],
   ['signup-list', () => ui.signupOpen, () => renderSignupListModal(), 1],
-  ['fees', () => ui.feesFor, () => renderFeesModal(), 3],   // v26.0 收費
   ['past-session', () => ui.pastId, () => renderPastSessionModal(), 2],
   ['past-list', () => ui.pastList, () => renderPastListModal(), 1],
   ['rank-profile', () => ui.rankProfile, () => renderPlayerModal(), 2],
@@ -14007,8 +14062,18 @@ function handleAction(el) {
       return;
     }
     case 'admin-wish-push': setAdminWishPush(el.dataset.value === '1'); return;   // v20.0
-    case 'fees-open': openFees(el.dataset.id || state.sessionId); sessionChanged = false; break;
+    case 'fees-open': fees.forEvent = null; openFees(el.dataset.id || state.sessionId); sessionChanged = false; break;
+    case 'fees-event': openFeesForEvent(signup.events.find((e) => e.id === el.dataset.id)); sessionChanged = false; break;
     case 'fees-save': saveFees(); sessionChanged = false; break;
+    case 'fee-h-step': {   // v26.2 時數 −／＋ 0.5 小時
+      const p = ui.feeDraft && ui.feeDraft.people[el.dataset.name];
+      if (p) {
+        p.h = Math.max(0, Math.min(24, roundHalf((Number(p.h) || 0) + 0.5 * Number(el.dataset.dir))));
+        ui.feeDirty = true;
+      }
+      sessionChanged = false;
+      break;
+    }
     case 'fees-close': ui.feesFor = null; ui.feeDraft = null; sessionChanged = false; break;
     case 'set-remind-hours':
       setRemindHours(Number(el.dataset.value));
@@ -14534,7 +14599,7 @@ document.addEventListener('input', (event) => {
   else if (id === 'rename-to') { ui.renameTo = value; updateRenameHint(); }
   else if (id === 'past-rename-to') ui.renameTo = value;
   else if (id === 'signup-add') ui.signupAdd = value;
-  else if (/^ev-(date|start|end|venue|place|note)$/.test(id) && ui.signupForm) {
+  else if (/^ev-(date|start|end|venue|place|note|feeUnit|feeBall)$/.test(id) && ui.signupForm) {
     ui.signupForm[id.slice(3)] = value;
     // 選到開過的場地：地圖欄位還空著就帶入上次的
     if (id === 'ev-venue' && !ui.signupForm.place && knownVenues().get(value)) {
