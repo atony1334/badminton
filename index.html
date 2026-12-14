@@ -1870,7 +1870,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.5';
+const APP_VERSION = '26.6';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -5603,14 +5603,10 @@ function feeAmounts(d) {
   const names = Object.keys(d.people);
   const total = Math.round((d.unit || 0) * (d.courts || 0) * (d.hours || 0));
   const sumH = names.reduce((s, n) => s + (Number(d.people[n].h) || 0), 0);
-  // 先無條件捨去，差的幾塊錢給小數最大的人，加起來剛好等於總場地費
-  const raw = names.map((n) => (sumH ? (total * (Number(d.people[n].h) || 0)) / sumH : 0));
-  const base = raw.map(Math.floor);
-  let left = sumH ? total - base.reduce((a, b) => a + b, 0) : 0;
-  raw.map((v, i) => [v - base[i], i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (left > 0) { base[i] += 1; left -= 1; } });
-  const rows = names.map((n, i) => {
+  // v26.6 每人各自四捨五入（時數一樣的人金額就一樣；加總可能和總額差幾塊）
+  const rows = names.map((n) => {
     const p = d.people[n];
-    const court = base[i];
+    const court = sumH ? Math.round((total * (Number(p.h) || 0)) / sumH) : 0;
     const ball = p.ownBall ? 0 : (d.ball || 0);
     return { n, h: Number(p.h) || 0, ownBall: Boolean(p.ownBall), paid: Boolean(p.paid), court, ball, amount: court + ball };
   });
@@ -5755,7 +5751,7 @@ function renderFeesModal() {
         <i>×</i>
         <span class="num">${c.ballCount} 人</span>
       </div>
-      <b class="fee-total num">＝ ${money(c.sum)}</b>
+      <b class="fee-total num">＝ ${money(c.total + (d.ball || 0) * c.ballCount)}</b>
     </div>
     <table class="fee-table">
       <thead><tr><th>名字</th><th class="c">時數</th>
