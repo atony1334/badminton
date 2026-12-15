@@ -1903,7 +1903,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.16';
+const APP_VERSION = '26.17';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -12102,7 +12102,10 @@ function reduceMotion() {
  */
 const STACK_SHEETS = false;   // v26.16 關掉 v18.0 的疊加視窗（程式先留著，要恢復改 true）
 
+let modalHold = false;   // v26.17 往下拉整個關掉時，中間各層先不畫
+
 function renderModal() {
+  if (modalHold) return;
   const root = document.getElementById('modal-root');
   const page = MODAL_PAGES.find(([, when]) => when());
   const content = page ? page[2]() : '';
@@ -13669,7 +13672,18 @@ function sheetEnd() {
     } else if (bg) { bg.classList.add('sheet-fade'); bg.style.background = 'rgba(20, 38, 28, 0)'; }
     setTimeout(() => {
       const close = document.querySelector('.modal-bg');
-      if (close) handleAction(close);   // 與點背景關閉相同，包含「改為手動」未確認時的還原
+      if (!close) return;
+      if (ghost) { handleAction(close); return; }   // 疊加中（舊做法）：只關上面那層
+      // v26.17 往下拉關掉：不管在第幾層，整個彈窗都關掉，回到最底下的畫面（不回第一層）
+      // 一層一層 modal-close（與點背景相同，包含「改為手動」未確認時的還原），中間不重畫，最後才畫一次
+      modalHold = true;
+      try {
+        for (let i = 0; i < 10 && MODAL_PAGES.some(([, when]) => when()); i += 1) handleAction(close);
+      } finally {
+        modalHold = false;
+      }
+      renderModal();
+      render();
     }, 200);
   } else {
     el.classList.add('sheet-release');
