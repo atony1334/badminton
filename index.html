@@ -1726,7 +1726,13 @@
   .c-rel span:last-child { color: var(--muted); white-space: nowrap; }
   .c-rel span.on { color: var(--ink); font-weight: 700; }
   .c-hint { margin: 8px 0 0; font-size: calc(13px * var(--fs, 1)); }
-  .c-spark { position: relative; height: 46px; }
+  .c-spark { position: relative; height: 46px; touch-action: pan-y; cursor: ew-resize; -webkit-user-select: none; user-select: none; }
+  .c-spark-info { margin: -2px 0 6px; font-size: calc(13px * var(--fs, 1)); color: var(--ink); font-weight: 600; }
+  .c-spark-cursor { position: absolute; top: -4px; bottom: -4px; width: 1.5px; margin-left: -0.75px; background: color-mix(in srgb, var(--court-dark) 35%, transparent);
+    opacity: 0; transition: opacity 0.15s; pointer-events: none; }
+  .c-spark.active .c-spark-cursor { opacity: 1; }
+  .c-spark i { transition: left 0.08s, top 0.08s; pointer-events: none; }
+  .c-spark.active i { width: 12px; height: 12px; }
   .c-spark svg { width: 100%; height: 100%; display: block; overflow: visible; }
   .c-spark polyline { fill: none; stroke: var(--court-dark); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
   .c-spark-mid { stroke: color-mix(in srgb, var(--ink) 15%, transparent); stroke-width: 1; stroke-dasharray: 3 4; }
@@ -1891,7 +1897,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.14';
+const APP_VERSION = '26.15';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -7819,27 +7825,66 @@ function longPlace(p, all, board) {
 }
 
 /** 每次球局的勝率走勢（最近 12 次、有記勝負的） */
+/** 每次球局的勝率走勢（最近 SPARK_MAX 次、有記勝負的）
+ *  v26.15 手指在線上左右滑，會停在最近的那一次，上方顯示日期和勝敗 */
+const SPARK_MAX = 20;
+
 function renderRateSpark(name) {
   const pts = rankSessions()
     .map((s) => ({ date: s.date || 0, r: (s.players || []).find((x) => x.n === name) }))
     .filter((x) => x.r && x.r.rec > 0)
     .sort((a, b) => a.date - b.date)
-    .slice(-12)
-    .map((x) => x.r.w / x.r.rec);
+    .slice(-SPARK_MAX)
+    .map((x) => ({ v: x.r.w / x.r.rec, d: x.date ? pastDateText(x.date).replace(/^\d{4}\//, '') : '', w: x.r.w, l: x.r.rec - x.r.w }));
   if (pts.length < 2) return '';
   const W = 300;
   const H = 46;
-  const xy = pts.map((v, i) => [Math.round((i / (pts.length - 1)) * W), Math.round(4 + (1 - v) * (H - 8))]);
-  const last = xy[xy.length - 1];
+  const xy = pts.map((p, i) => [Math.round((i / (pts.length - 1)) * W), Math.round(4 + (1 - p.v) * (H - 8))]);
+  const info = pts.map((p, i) => ({ x: (xy[i][0] / W) * 100, y: (xy[i][1] / H) * 100, t: `${p.d}・${Math.round(p.v * 100)}%・${p.w} 勝 ${p.l} 敗` }));
+  const last = info[info.length - 1];
   return `<div class="c-sub">每次球局勝率<small>最近 ${pts.length} 次</small></div>
-    <div class="c-spark">
+    <p class="c-spark-info num">${escapeHtml(last.t)}</p>
+    <div class="c-spark" data-spark='${escapeHtml(JSON.stringify(info))}' aria-label="每次球局勝率，手指左右滑看每一次">
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
         <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="c-spark-mid" vector-effect="non-scaling-stroke"/>
         <polyline points="${xy.map((q) => q.join(',')).join(' ')}" vector-effect="non-scaling-stroke"/>
       </svg>
-      <i style="left:${(last[0] / W) * 100}%;top:${(last[1] / H) * 100}%"></i>
+      <b class="c-spark-cursor" style="left:${last.x}%"></b>
+      <i style="left:${last.x}%;top:${last.y}%"></i>
     </div>`;
 }
+
+/** 手指（或滑鼠）在走勢圖上移動：找最近的一次，移動圓點、直線和上方文字（不重畫） */
+function sparkPick(box, clientX) {
+  let info;
+  try { info = JSON.parse(box.dataset.spark || '[]'); } catch (err) { return; }
+  if (!info.length) return;
+  const rect = box.getBoundingClientRect();
+  const pct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+  const p = info.reduce((best, q) => (Math.abs(q.x - pct) < Math.abs(best.x - pct) ? q : best), info[0]);
+  const dot = box.querySelector('i');
+  const cursor = box.querySelector('.c-spark-cursor');
+  if (dot) { dot.style.left = `${p.x}%`; dot.style.top = `${p.y}%`; }
+  if (cursor) cursor.style.left = `${p.x}%`;
+  const label = box.previousElementSibling;
+  if (label && label.classList.contains('c-spark-info') && label.textContent !== p.t) label.textContent = p.t;
+}
+
+let sparkDrag = null;
+document.addEventListener('pointerdown', (e) => {
+  const box = e.target.closest && e.target.closest('.c-spark');
+  if (!box) return;
+  sparkDrag = box;
+  box.classList.add('active');
+  sparkPick(box, e.clientX);
+});
+document.addEventListener('pointermove', (e) => {
+  if (sparkDrag) sparkPick(sparkDrag, e.clientX);
+});
+['pointerup', 'pointercancel'].forEach((type) => document.addEventListener(type, () => {
+  if (sparkDrag) sparkDrag.classList.remove('active');
+  sparkDrag = null;
+}));
 
 function renderLongProfile(p, all) {
   const rateText = p.rec ? `${Math.round((p.w / p.rec) * 100)}%` : '—';
@@ -15146,6 +15191,7 @@ document.addEventListener('touchcancel', segScrubEnd);
 // 在 data-swipe 切換鈕「後面的內容」左右滑，切到前一個／下一個（彈窗和主畫面都可以）
 // 從手指按到的元素往上找：哪一層的前面兄弟是 data-swipe 切換鈕，就是它控制的內容
 function segForTarget(target) {
+  if (target && target.closest && target.closest('.c-spark')) return null;   // v26.15 走勢圖上左右滑是看每一次，不是換分頁
   let el = target;
   while (el && el.id !== 'app' && !(el.classList && el.classList.contains('modal-page'))) {
     let prev = el.previousElementSibling;
@@ -15231,7 +15277,7 @@ document.addEventListener('touchstart', (e) => {
   backSwipe.page = null;
   if (e.touches.length !== 1 || ui.titlePop) return;
   const modal = e.target.closest('.modal');
-  if (!modal || e.target.closest('.seg, input, textarea, select, iframe, .ev-map, .mg-scroll') || segForTarget(e.target)) return;
+  if (!modal || e.target.closest('.seg, input, textarea, select, iframe, .ev-map, .mg-scroll, .c-spark') || segForTarget(e.target)) return;
   const page = modal.querySelector('.modal-page');
   const button = page && page.querySelector('.past-back');
   if (!button) return;
