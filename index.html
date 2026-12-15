@@ -1733,6 +1733,14 @@
   .c-rel span.on { color: var(--ink); font-weight: 700; }
   .c-hint { margin: 8px 0 0; font-size: calc(13px * var(--fs, 1)); }
   .c-spark { position: relative; height: 46px; touch-action: pan-y; cursor: ew-resize; -webkit-user-select: none; user-select: none; }
+  .c-spark-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -2px 0 6px; }
+  .c-spark-row .c-spark-info { margin: 0; }
+  .day-go { flex: 0 0 auto; padding: 5px 12px; border-radius: 999px; font-size: calc(13px * var(--fs, 1)); font-weight: 700;
+    background: var(--soft-green); color: var(--on-soft-green, var(--court-dark)); }
+  .day-head { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; }
+  .day-head b { font-size: calc(16px * var(--fs, 1)); }
+  .day-back { padding: 5px 12px; border-radius: 999px; font-size: calc(13px * var(--fs, 1)); font-weight: 700; background: var(--soft-gray, var(--floor)); color: var(--ink); }
+  .day-flow.page-step { animation: page-step 0.34s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
   .c-spark-info { margin: -2px 0 6px; font-size: calc(13px * var(--fs, 1)); color: var(--ink); font-weight: 600; }
   .c-spark-cursor { position: absolute; top: -4px; bottom: -4px; width: 1.5px; margin-left: -0.75px; background: color-mix(in srgb, var(--court-dark) 35%, transparent);
     opacity: 0; transition: opacity 0.15s; pointer-events: none; }
@@ -1903,7 +1911,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.17';
+const APP_VERSION = '27.0';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -2064,6 +2072,9 @@ const ui = {
   titleIndex: null,     // 正在查看的稱號
   profileName: null,    // 正在查看的球員個人頁
   profileDay: null,
+  dayOpen: null,        // v27.0 正在看哪一天的單日戰績 {who, name, id}
+  dayAnim: false,
+  sparkSel: {},         // v27.0 走勢圖上每個人選到哪一天
   feesFor: null,        // v26.0 收費頁：哪一天（sessionId）
   feeDraft: null,
   feeDirty: false,
@@ -2829,6 +2840,7 @@ const SESSION_BEFORE_CLOUD_KEY = 'badminton-session-before-cloud';   // 被雲�
 const VIEWER_ACTIONS = new Set([
   'inbox-open', 'inbox-go',   // v22.0 通知中心
   'fee-claim',   // v26.11 球友按「我已付款」
+  'spark-day', 'day-close',   // v27.0 走勢圖選一天看單日
   'tab', 'settings-open', 'modal-close', 'set-group-toggle', 'drawer-open', 'drawer-close', 'drawer-go', 'set-appearance', 'set-font', 'set-theme', 'set-awake',
   'title-open', 'title-pop-close', 'player-open', 'roster-sort', 'network-mode', 'network-focus',
   'history-toggle', 'copy-lineup', 'report-open', 'report-share', 'force-update',
@@ -7202,6 +7214,7 @@ function renderDrawerRoot() {
 }
 
 function drawerGo(target) {
+  ui.dayOpen = null;
   ui.feesFor = null;   // v26.0 從收費頁跳去球團管理
   ui.feeDraft = null;
   closeDrawer(() => {
@@ -7838,28 +7851,39 @@ function longPlace(p, all, board) {
 const SPARK_MAX = 20;
 
 function renderRateSpark(name) {
-  const pts = rankSessions()
-    .map((s) => ({ date: s.date || 0, r: (s.players || []).find((x) => x.n === name) }))
+  const sessions = rankSessions();
+  const pts = sessions
+    .map((s) => ({ id: s.sessionId, date: s.date || 0, r: (s.players || []).find((x) => x.n === name) }))
     .filter((x) => x.r && x.r.rec > 0)
     .sort((a, b) => a.date - b.date)
     .slice(-SPARK_MAX)
-    .map((x) => ({ v: x.r.w / x.r.rec, d: x.date ? pastDateText(x.date).replace(/^\d{4}\//, '') : '', w: x.r.w, l: x.r.rec - x.r.w }));
-  if (pts.length < 2) return '';
+    .map((x) => ({ id: x.id, v: x.r.w / x.r.rec, d: x.date ? pastDateText(x.date).replace(/^\d{4}\//, '') : '', w: x.r.w, l: x.r.rec - x.r.w }));
+  // v27.0 今天有打、還沒存入長期紀錄：最後多一個「今天」
+  if (!sessions.some((s) => s.sessionId === state.sessionId)) {
+    const rec = (state.history || []).filter((h) => h.winners && h.winners.length && [...(h.teamA || []), ...(h.teamB || [])].includes(name));
+    const w = rec.filter((h) => h.winners.includes(name)).length;
+    if (rec.length) pts.push({ id: 'today', v: w / rec.length, d: '今天', w, l: rec.length - w });
+  }
+  if (!pts.length) return '';
   const W = 300;
   const H = 46;
-  const xy = pts.map((p, i) => [Math.round((i / (pts.length - 1)) * W), Math.round(4 + (1 - p.v) * (H - 8))]);
-  const info = pts.map((p, i) => ({ x: (xy[i][0] / W) * 100, y: (xy[i][1] / H) * 100, t: `${p.d}・${Math.round(p.v * 100)}%・${p.w} 勝 ${p.l} 敗` }));
-  const last = info[info.length - 1];
-  return `<div class="c-sub">每次球局勝率<small>最近 ${pts.length} 次</small></div>
-    <p class="c-spark-info num">${escapeHtml(last.t)}</p>
-    <div class="c-spark" data-spark='${escapeHtml(JSON.stringify(info))}' aria-label="每次球局勝率，手指左右滑看每一次">
+  const xy = pts.map((p, i) => [pts.length > 1 ? Math.round((i / (pts.length - 1)) * W) : W / 2, Math.round(4 + (1 - p.v) * (H - 8))]);
+  const info = pts.map((p, i) => ({ id: p.id, x: (xy[i][0] / W) * 100, y: (xy[i][1] / H) * 100, t: `${p.d}・${Math.round(p.v * 100)}%・${p.w} 勝 ${p.l} 敗` }));
+  const keep = ui.sparkSel[name];
+  const cur = info.find((p) => p.id === keep) || info[info.length - 1];
+  const chart = pts.length < 2 ? '' : `
+    <div class="c-spark" data-spark='${escapeHtml(JSON.stringify(info))}' data-name="${escapeHtml(name)}" aria-label="每次球局勝率，手指左右滑選一天">
       <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
         <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="c-spark-mid" vector-effect="non-scaling-stroke"/>
         <polyline points="${xy.map((q) => q.join(',')).join(' ')}" vector-effect="non-scaling-stroke"/>
       </svg>
-      <b class="c-spark-cursor" style="left:${last.x}%"></b>
-      <i style="left:${last.x}%;top:${last.y}%"></i>
+      <b class="c-spark-cursor" style="left:${cur.x}%"></b>
+      <i style="left:${cur.x}%;top:${cur.y}%"></i>
     </div>`;
+  return `<div class="c-sub">每次球局勝率<small>最近 ${pts.length} 次</small></div>
+    <div class="c-spark-row"><p class="c-spark-info num">${escapeHtml(cur.t)}</p>
+      <button class="day-go" data-action="spark-day" data-id="${escapeHtml(cur.id)}" data-name="${escapeHtml(name)}">看這天 ›</button></div>
+    ${chart}`;
 }
 
 /** 手指（或滑鼠）在走勢圖上移動：找最近的一次，移動圓點、直線和上方文字（不重畫） */
@@ -7874,8 +7898,12 @@ function sparkPick(box, clientX) {
   const cursor = box.querySelector('.c-spark-cursor');
   if (dot) { dot.style.left = `${p.x}%`; dot.style.top = `${p.y}%`; }
   if (cursor) cursor.style.left = `${p.x}%`;
-  const label = box.previousElementSibling;
-  if (label && label.classList.contains('c-spark-info') && label.textContent !== p.t) label.textContent = p.t;
+  const row = box.previousElementSibling;
+  const label = row && row.querySelector('.c-spark-info');
+  const go = row && row.querySelector('.day-go');
+  if (label && label.textContent !== p.t) label.textContent = p.t;
+  if (go) go.dataset.id = p.id;
+  if (box.dataset.name) ui.sparkSel[box.dataset.name] = p.id;
 }
 
 let sparkDrag = null;
@@ -8017,17 +8045,39 @@ function renderMyDayBody(name, dayId) {
 }
 
 function renderMyStats(name) {
-  const options = myDayOptions(name);
-  const dayId = options.some((o) => o.id === ui.myDay) ? ui.myDay : (options[0] && options[0].id);
-  const view = ui.myView || (dayId === 'today' ? 'today' : 'long');
-  const pane = (key, html) => `<div class="profile-body" ${view === key ? '' : 'aria-hidden="true" inert'}>${html}</div>`;
-  const pill = myDayPill(options, dayId);
   return `<div class="long-card my-card">
       <div class="long-head"><b>${escapeHtml(name)}</b>
         ${cloud.viewer && cloud.claim ? '' : '<button class="btn-ghost" data-action="me-clear">不是我</button>'}</div>
-      <div class="c-sw">${profileViewSeg(view, 'my-view', '單日')}${pill ? `<div class="c-sw-pill" ${view === 'today' ? '' : 'aria-hidden="true" inert'}>${pill}</div>` : ''}</div>
-      <div class="profile-stack">${pane('today', myFeeLine(dayId === 'today' ? state.sessionId : dayId) + renderMyDayBody(name, dayId))}${pane('long', renderLongProfileBody(name))}</div>
+      ${renderDayFlow(name, 'my')}
     </div>`;
+}
+
+/** v27.0 個人頁只放長期；在勝率走勢上選一天，按「看這天 ›」進到那天的單日戰績（‹ 長期／往右滑回來）
+ *  who：'my'＝我的戰績、'profile'＝點名字打開的個人頁 */
+function renderDayFlow(name, who) {
+  const anim = ui.dayAnim ? ' page-step' : '';
+  const open = ui.dayOpen && ui.dayOpen.who === who && ui.dayOpen.name === name ? ui.dayOpen.id : null;
+  if (open) {
+    const opt = myDayOptions(name).find((o) => o.id === open);
+    const sid = open === 'today' ? state.sessionId : open;
+    return `<div class="day-flow${anim}">
+        <div class="day-head"><button class="day-back" data-action="day-close">‹ 長期</button><b>${opt ? opt.label : ''}</b></div>
+        ${who === 'my' ? myFeeLine(sid) : ''}
+        ${renderMyDayBody(name, open)}
+      </div>`;
+  }
+  // 還沒有存入的長期紀錄，但今天有打：直接顯示今天
+  if (!aggregateRanks().some((r) => r.n === name) && myDayOptions(name).some((o) => o.id === 'today')) {
+    return `<div class="day-flow${anim}">${who === 'my' ? myFeeLine(state.sessionId) : ''}${renderMyDayBody(name, 'today')}</div>`;
+  }
+  return `<div class="day-flow${anim}">${renderLongProfileBody(name)}</div>`;
+}
+
+function openDayFlow(who, name, id) {
+  ui.dayOpen = id ? { who, name, id } : null;
+  ui.dayAnim = true;
+  renderModal();
+  setTimeout(() => { ui.dayAnim = false; }, 400);
 }
 
 function renderRanksModal() {
@@ -11514,15 +11564,11 @@ function renderPlayerModal() {
   const pastDay = ui.profileFrom === 'past' && ui.pastId ? past.cache[ui.pastId] : null;
   // v24.2 從排行榜／名單點進來也能選日期（跟我的戰績一樣：單日＋右邊日期小膠囊）
   const options = !pastDay && !isLocalMode() ? myDayOptions(name) : [];
-  const dayId = options.some((o) => o.id === ui.profileDay) ? ui.profileDay : (options[0] && options[0].id);
-  const pill = options.length ? myDayPill(options, dayId, 'profile') : '';
   let stack = '';
   const today = state;
   try {
     if (pastDay) { state = pastDay; profileDayPast = true; }
-    stack = options.length
-      ? `<div class="profile-stack"><div class="profile-body" ${view === 'today' ? '' : 'aria-hidden="true" inert'}>${renderMyDayBody(name, dayId)}</div><div class="profile-body" ${view === 'long' ? '' : 'aria-hidden="true" inert'}>${renderLongProfileBody(name)}</div></div>`
-      : renderProfileStack(name, view);
+    stack = options.length ? '' : renderProfileStack(name, view);   // v27.0 雲端（不是從歷史球局來）改走 renderDayFlow
   } finally {
     state = today;
     profileDayPast = false;
@@ -11532,8 +11578,9 @@ function renderPlayerModal() {
     <h3>${escapeHtml(name)}${genderMark(name)}</h3>
     <div class="pm-head">${avatarHtml(name, 'av-xl')}</div>
     ${cloud.viewer ? renderProfileReadOnly(name) : renderProfileFields(name)}
-    ${isLocalMode() ? '' : pill ? `<div class="c-sw">${seg}<div class="c-sw-pill" ${view === 'today' ? '' : 'aria-hidden="true" inert'}>${pill}</div></div>` : seg}
-    ${stack}
+    ${options.length ? renderDayFlow(name, 'profile')
+    : `${isLocalMode() ? '' : seg}
+    ${stack}`}
     ${showMeSet && ui.rankProfile ? `<button class="btn-ghost btn-block" data-action="me-set" data-name="${escapeHtml(name)}">這是我（在這支手機記住）</button>` : ''}
     ${pastDay ? '' : renderRenameBox(name)}
     ${pastDay ? '<button class="btn-primary btn-block" style="margin-top:8px" data-action="modal-close">← 返回這天</button>'
@@ -14227,6 +14274,9 @@ function handleAction(el) {
       if (!ui.profileFrom && ui.pastId && el.closest('#modal-root')) ui.profileFrom = 'past';   // v19.15 從歷史球局點進來
       ui.profileView = el.dataset.from === 'signup' && !isLocalMode() ? 'long' : null;
       ui.profileDay = null;
+      // v27.0 從排場畫面（名單、場地）點名字：今天有打就直接看今天，‹ 長期 可以回去
+      ui.dayOpen = !ui.profileFrom && !isLocalMode() && (state.history || []).some((h) => [...(h.teamA || []), ...(h.teamB || [])].includes(el.dataset.name))
+        ? { who: 'profile', name: el.dataset.name, id: 'today' } : null;
       sessionChanged = false;
       break;
     case 'profile-view': ui.profileView = el.dataset.value; sessionChanged = false; modalOnly = true; break;
@@ -14306,6 +14356,8 @@ function handleAction(el) {
     case 'fees-open': fees.forEvent = null; openFees(el.dataset.id || state.sessionId); sessionChanged = false; break;
     case 'fees-event': openFeesForEvent(signup.events.find((e) => e.id === el.dataset.id)); sessionChanged = false; break;
     case 'fees-save': saveFees(); sessionChanged = false; break;
+    case 'spark-day': openDayFlow(el.closest('.my-card') ? 'my' : 'profile', el.dataset.name, el.dataset.id); sessionChanged = false; break;
+    case 'day-close': openDayFlow(null, null, null); sessionChanged = false; break;
     case 'fee-notify': notifyFees(); sessionChanged = false; break;
     case 'fee-claim': claimFeePaid(el.dataset.id, el.dataset.value === '1'); sessionChanged = false; break;
     case 'fee-h-step': {   // v26.2 時數 −／＋ 0.5 小時
@@ -14356,6 +14408,7 @@ function handleAction(el) {
       forceUpdate();
       return;
     case 'modal-close':
+      if (ui.dayOpen) { ui.dayOpen = null; ui.dayAnim = true; setTimeout(() => { ui.dayAnim = false; }, 400); sessionChanged = false; break; }   // v27.0 單日 → 回長期
       if (ui.feesFor) { ui.feesFor = null; ui.feeDraft = null; sessionChanged = false; break; }   // v26.0 收費：回到上一頁
       if (install.guide) { install.guide = false; sessionChanged = false; break; }
       if (ui.forgetConfirm) { ui.forgetConfirm = null; sessionChanged = false; break; }
@@ -14665,7 +14718,7 @@ function handleAction(el) {
     case 'member-remove': setMemberStatus(el.dataset.uid, false); return;
     case 'rank-board': ui.rankBoard = el.dataset.value; sessionChanged = false; modalOnly = true; break;
     case 'ranks-view': ui.ranksView = el.dataset.value; sessionChanged = false; modalOnly = true; break;   // v19.10
-    case 'rank-open': ui.rankProfile = el.dataset.name; ui.profileView = null; ui.profileDay = null; sessionChanged = false; modalOnly = true; break;
+    case 'rank-open': ui.rankProfile = el.dataset.name; ui.profileView = null; ui.profileDay = null; ui.dayOpen = null; sessionChanged = false; modalOnly = true; break;
     case 'me-set':
       prefs.me = el.dataset.name;
       savePrefs();
@@ -15312,7 +15365,7 @@ function sheetBackProxy(page) {
     'signup-event': Boolean(ui.signupFromList),
     invite: Boolean(ui.settings),
     backup: Boolean(ui.settings),
-  }[key];
+  }[key] || Boolean(ui.dayOpen);   // v27.0 單日戰績：往右滑回長期
   if (!hasParent) return null;
   return {
     isConnected: true,
