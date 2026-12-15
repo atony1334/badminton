@@ -1834,6 +1834,7 @@
   @media (prefers-reduced-motion: reduce) { .fee-tag.pop { animation: none; } }
   .fee-claimed { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: calc(11px * var(--fs, 1));
     font-weight: 700; background: #FDE7C7; color: #9A3412; vertical-align: 2px; }
+  .fee-notify-last { margin: 6px 0 0; text-align: center; font-size: calc(12px * var(--fs, 1)); color: var(--muted); }
   .fee-claim-note { margin: -6px 0 12px; text-align: right; font-size: calc(13px * var(--fs, 1)); color: #B45309; font-weight: 600; }
 </style>
 </head>
@@ -1890,7 +1891,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.13';
+const APP_VERSION = '26.14';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -5714,10 +5715,13 @@ async function saveFees() {
   const batch = writeBatch(cloud.db);
   const people = {};
   calc.rows.forEach((r) => { people[r.n] = { h: r.h, ownBall: r.ownBall, paid: r.paid, amount: r.amount }; });
-  batch.set(feeRef(sid), {
+  const prevDoc = fees.saved[sid] || {};
+  const feeDoc = {
     date, eventId: d.eventId || '', courts: d.courts, hours: d.hours, unit: d.unit, ball: d.ball,
     total: calc.total, people, updatedAt: serverTimestamp(), by: cloud.user ? cloud.user.uid : '',
-  });
+  };
+  // v26.14 mergeFields：只覆蓋這幾欄（people 整個換掉），上次通知的 notifyAt／notifiedCount 原封不動，不會再送一次
+  batch.set(feeRef(sid), feeDoc, { mergeFields: Object.keys(feeDoc) });
   calc.rows.forEach((r) => {
     // merge：保留球友回報的 claimed；管理者勾了已付就把 claimed 清掉
     batch.set(feeRef(sid, 'people', profileId(r.n)), Object.assign({
@@ -5731,7 +5735,7 @@ async function saveFees() {
   renderModal();
   try {
     await batch.commit();
-    fees.saved[sid] = { people };
+    fees.saved[sid] = Object.assign({}, prevDoc, { people });
     calc.rows.forEach((r) => { if (r.paid && fees.claims[sid]) delete fees.claims[sid][r.n]; });
     ui.feeDirty = false;
     showToast('已儲存收費');
@@ -5813,7 +5817,49 @@ function renderFeesModal() {
     <p class="fee-sum num">合計 ${money(c.sum)}・已收 ${money(c.got)}（${c.rows.filter((r) => r.paid).length}/${c.rows.length} 人）</p>
     ${(() => { const n = c.rows.filter((r) => !r.paid && (fees.claims[sid] || {})[r.n]).length; return n ? `<p class="fee-claim-note">${n} 人說已付，確認後勾「已付」再儲存</p>` : ''; })()}
     <button class="btn-primary btn-block" data-action="fees-save" ${fees.busy || !ui.feeDirty ? 'disabled' : ''}>${fees.busy ? '儲存中…' : ui.feeDirty ? '儲存' : '已儲存'}</button>
+    ${renderFeeNotify(sid, c)}
     ${back}`;
+}
+
+/* ---- v26.14 通知付款：每個還沒付的人收到自己的金額（雲端程式 notifyFeeRequest 送） ---- */
+function renderFeeNotify(sid, c) {
+  const claims = fees.claims[sid] || {};
+  const todo = c.rows.filter((r) => !r.paid && !claims[r.n] && r.amount > 0).length;
+  const saved = fees.saved[sid] || {};
+  const last = stampMillis(saved.notifyAt);
+  const lastText = last ? `<p class="fee-notify-last">上次通知 ${inboxTimeText(last)}${saved.notifiedCount !== undefined ? `・${saved.notifiedCount} 人收到` : ''}</p>` : '';
+  if (ui.feeDirty) return `<button class="btn-outline btn-block" disabled>先儲存再通知付款</button>${lastText}`;
+  if (!todo) return lastText;
+  const armed = ui.feeNotifyArmed === sid;
+  return `<button class="${armed ? 'btn-tape' : 'btn-outline'} btn-block" data-action="fee-notify">${armed ? `確定通知 ${todo} 人？` : `通知付款・還沒付的 ${todo} 人`}</button>${lastText}`;
+}
+
+async function notifyFees() {
+  const sid = ui.feesFor;
+  if (!sid || ui.feeDirty) return;
+  if (ui.feeNotifyArmed !== sid) {   // 會通知別人：按兩次才送
+    ui.feeNotifyArmed = sid;
+    renderModal();
+    setTimeout(() => { if (ui.feeNotifyArmed === sid) { ui.feeNotifyArmed = null; renderModal(); } }, 5000);
+    return;
+  }
+  ui.feeNotifyArmed = null;
+  try {
+    await cloud.fb.updateDoc(feeRef(sid), { notifyAt: cloud.fb.serverTimestamp() });
+    fees.saved[sid] = Object.assign({}, fees.saved[sid], { notifyAt: Date.now(), notifiedCount: undefined });
+    showToast('已送出付款通知（沒有球友帳號的人收不到）');
+    // 雲端程式送完會回寫收到人數，過幾秒再讀一次
+    setTimeout(async () => {
+      try {
+        const snap = await cloud.fb.getDoc(feeRef(sid));
+        if (snap.exists()) fees.saved[sid] = Object.assign({}, fees.saved[sid], snap.data());
+        if (ui.feesFor === sid) renderModal();
+      } catch (err) { /* 讀不到就算了 */ }
+    }, 4000);
+  } catch (err) {
+    showToast(cloudErrorText(err));
+  }
+  renderModal();
 }
 
 /* ---- 球友：我的戰績單日頁顯示這天要付多少 ---- */
@@ -10846,7 +10892,7 @@ function inboxEntries() {
   const ann = inbox.ann.map((a) => ({ key: `ann-${a.id}`, kind: 'announce', at: stampMillis(a.at) || Date.now(), title: '球團公告', body: a.text, annId: a.id }));
   const mine = inbox.items
     .filter((it) => !it.teamId || !team || it.teamId === team)
-    .map((it) => ({ key: `me-${it.id}`, kind: it.kind, at: stampMillis(it.at) || Date.now(), title: it.title, body: it.body, eventId: it.eventId, wishId: it.wishId, teamId: it.teamId }));
+    .map((it) => ({ key: `me-${it.id}`, kind: it.kind, at: stampMillis(it.at) || Date.now(), title: it.title, body: it.body, eventId: it.eventId, wishId: it.wishId, teamId: it.teamId, sessionId: it.sessionId }));
   return news.concat(ann, mine).sort((a, b) => b.at - a.at);
 }
 
@@ -10868,7 +10914,7 @@ function bellButton() {
 }
 
 // v22.1 用線條圖示（不用 emoji，畫面比較乾淨）；標題開頭的 emoji 也拿掉
-const INBOX_ICON = { news: 'gear', announce: 'note', promoted: 'calendar', 'wish-reply': 'wish', wish: 'wish' };
+const INBOX_ICON = { news: 'gear', announce: 'note', promoted: 'calendar', 'wish-reply': 'wish', wish: 'wish', fee: 'note' };
 
 function stripLeadingEmoji(text) {
   return String(text || '').replace(/^(?:[\p{Extended_Pictographic}\uFE0F\u200D]+\s*)+/u, '');
@@ -10888,6 +10934,7 @@ function renderInboxModal() {
   const list = inboxEntries();
   const row = (e) => {
     const go = e.kind === 'promoted' && e.eventId ? `data-action="inbox-go" data-event="${escapeHtml(e.eventId)}"`
+      : e.kind === 'fee' && e.sessionId ? `data-action="inbox-go" data-fee="${escapeHtml(e.sessionId)}"`
       : (e.kind === 'wish' || e.kind === 'wish-reply') ? 'data-action="inbox-go" data-wish="1"' : '';
     return `<li class="inbox-item ${e.at > seen ? 'unread' : ''}">
       <${go ? 'button' : 'div'} class="inbox-row" ${go}>
@@ -11552,6 +11599,39 @@ async function setAdminWishPush(on) {
 }
 
 /** 網址帶 ?open=wishes（許願池通知）：管理者就緒後打開許願池，並把參數拿掉 */
+/** v26.14 點收費通知進來（?open=fee&sid=…）：球友連上球團後打開那一天 */
+let feeLinkSid = (() => {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('open') === 'fee' ? params.get('sid') : null;
+})();
+
+function openFeeFromLink() {
+  if (!feeLinkSid || !cloud.viewer || !cloud.fb || !cloud.teamName) return;
+  const sid = feeLinkSid;
+  feeLinkSid = null;
+  const params = new URLSearchParams(window.location.search);
+  params.delete('open');
+  params.delete('sid');
+  const qs = params.toString();
+  history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+  setTimeout(() => openFeeDay(sid), 0);
+}
+
+/** 打開某一天看自己的費用：今天的排場 → 我的戰績單日；以前的 → 歷史球局那一天 */
+function openFeeDay(sid) {
+  if (!sid) return;
+  if (state.sessionId === sid && state.history.length) {
+    ui.ranksOpen = true;
+    ui.ranksView = 'me';
+    ui.myView = 'today';
+    ui.myDay = 'today';
+    renderModal();
+    return;
+  }
+  ui.pastList = true;
+  openPastSession(sid);
+}
+
 function openFromNotification() {
   const params = new URLSearchParams(window.location.search);
   if (params.get('open') !== 'wishes') return;
@@ -12402,6 +12482,7 @@ function autoClearPassedDay() {
 function render() {
   try { ensureInboxWatch(); } catch (err) { /* 雲端還沒準備好 */ }
   autoClearPassedDay();
+  openFeeFromLink();
   if (!uiThemeApplied) { uiThemeApplied = true; applyUiTheme(); }   // v16.0 第一次畫面時套用自己手機的配色
   ensureMyProfileWatch();
   syncMyProfileToTeam();
@@ -14155,6 +14236,7 @@ function handleAction(el) {
     case 'fees-open': fees.forEvent = null; openFees(el.dataset.id || state.sessionId); sessionChanged = false; break;
     case 'fees-event': openFeesForEvent(signup.events.find((e) => e.id === el.dataset.id)); sessionChanged = false; break;
     case 'fees-save': saveFees(); sessionChanged = false; break;
+    case 'fee-notify': notifyFees(); sessionChanged = false; break;
     case 'fee-claim': claimFeePaid(el.dataset.id, el.dataset.value === '1'); sessionChanged = false; break;
     case 'fee-h-step': {   // v26.2 時數 −／＋ 0.5 小時
       const p = ui.feeDraft && ui.feeDraft.people[el.dataset.name];
@@ -14308,6 +14390,7 @@ function handleAction(el) {
     case 'inbox-go':
       ui.inboxOpen = false;
       if (el.dataset.event) openSignupEvent(el.dataset.event);
+      else if (el.dataset.fee) openFeeDay(el.dataset.fee);   // v26.14 收費通知 → 打開那一天
       else if (el.dataset.wish && wishRole()) openWishes();
       sessionChanged = false;
       break;
