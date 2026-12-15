@@ -1336,6 +1336,12 @@
     @keyframes sheet-down { from { transform: none; } to { transform: translateY(100%); } }
     @keyframes page-fwd { from { transform: translateX(36px); opacity: 0; } to { transform: none; opacity: 1; } }
     @keyframes page-back { from { transform: translateX(-36px); opacity: 0; } to { transform: none; opacity: 1; } }
+    /* v26.16 換頁：舊內容一閃淡掉、新內容從微縮＋模糊浮出來，面板高度同時用彈簧變過去（animateModalHeight） */
+    .modal-page.page-step { animation: page-step 0.34s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+    @keyframes page-step {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); filter: blur(4px); }
+      to { opacity: 1; transform: none; filter: none; }
+    }
   }
   /* 結束今日打球 */
   .end-day { display: flex; gap: 10px; align-items: center; justify-content: space-between;
@@ -1897,7 +1903,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '26.15';
+const APP_VERSION = '26.16';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -2083,6 +2089,7 @@ const ui = {
   storageFailed: false,
   signupOpen: false,    // 報名場次列表
   signupId: null,       // 正在看的報名場次
+  signupFromList: false, // v26.16 場次是從報名列表點進來的（返回回列表）
   signupForm: null,     // 管理者開／編輯場次的表單
   signupName: null,     // 球友報名時輸入的名字
   signupAdd: '',        // 管理者幫人報名的名字
@@ -4992,6 +4999,7 @@ function openSignupEvent(id) {
 
 function closeSignupEvent() {
   ui.signupId = null;
+  ui.signupFromList = false;
   ui.mapOpen = false;
   ui.calFor = null;
   ui.signupArmed = null;
@@ -12092,6 +12100,8 @@ function reduceMotion() {
  * - 關閉：面板滑下去、背景淡出，播完才真的移除
  * - 彈窗裡換頁（例如報名列表 → 某一場）：內容左右滑動，面板高度平順地變化
  */
+const STACK_SHEETS = false;   // v26.16 關掉 v18.0 的疊加視窗（程式先留著，要恢復改 true）
+
 function renderModal() {
   const root = document.getElementById('modal-root');
   const page = MODAL_PAGES.find(([, when]) => when());
@@ -12155,12 +12165,13 @@ function renderModal() {
   const oldHeight = previous ? previous.offsetHeight : 0;
   const enterClass = previous ? '' : ' modal-enter';
   // v18.0 疊加：手機上往更深一層 → 疊上來；往回且後面有疊著的 → 上一層浮回來
-  const stackable = pageChanged && !reduceMotion() && window.matchMedia('(max-width: 699px)').matches;
+  // v26.16 換頁改成「同一張面板換內容、高度彈過去」（使用者選 Bottom Sheet 參考影片的 4 Resize Steps），不再疊加
+  const stackable = STACK_SHEETS && pageChanged && !reduceMotion() && window.matchMedia('(max-width: 699px)').matches;
   const stackIn = stackable && depth > prevDepth;
   const topGhost = ghosts[ghosts.length - 1];
   // v18.1 只有「回到後面疊著的那一頁」才是浮回來；例如開新場次存好 → 換成場次頁，列表還是疊在後面
   const stackOut = pageChanged && depth < prevDepth && Boolean(topGhost) && topGhost.dataset.key === key;
-  const pageClass = pageChanged && !reduceMotion() && !stackIn && !stackOut ? ` page-${depth >= prevDepth ? 'fwd' : 'back'}` : '';
+  const pageClass = pageChanged && !reduceMotion() && !stackIn && !stackOut ? (STACK_SHEETS ? ` page-${depth >= prevDepth ? 'fwd' : 'back'}` : ' page-step') : '';
   if (pageChanged && !stackIn && !stackOut) {
     // 換成別頁：比新頁層級深（或一樣）的疊層已經不在路徑上，清掉
     ghosts.forEach((g) => { if (Number(g.dataset.depth) >= depth) g.remove(); });
@@ -14348,7 +14359,8 @@ function handleAction(el) {
       if (ui.copyText && ui.signupOpen) { ui.copyText = null; sessionChanged = false; break; }   // 報名訊息的手動複製視窗
       if (ui.signupForm) { ui.signupForm = null; sessionChanged = false; break; }
       // v18.1 場次是從報名列表疊上來的：關掉只回到列表（不連列表一起關）
-      if (ui.signupOpen && ui.signupId && document.querySelector('#modal-root .modal-ghost:not(.ghost-front)')) {
+      if (ui.signupOpen && ui.signupId && (ui.signupFromList || document.querySelector('#modal-root .modal-ghost:not(.ghost-front)'))) {
+        ui.signupFromList = false;
         closeSignupEvent();
         sessionChanged = false;
         break;
@@ -14430,7 +14442,9 @@ function handleAction(el) {
       if (el.dataset.target === 'backup') { closeDrawer(() => { ui.backup = { text: buildBackup() }; render(); }); return; }
       drawerGo(el.dataset.target);
       return;
-    case 'signup-event': openSignupEvent(el.dataset.id); sessionChanged = false; modalOnly = true; break;
+    case 'signup-event':
+      ui.signupFromList = Boolean(ui.signupOpen && !ui.signupId);   // v26.16 從列表點進來的，返回要回列表
+      openSignupEvent(el.dataset.id); sessionChanged = false; modalOnly = true; break;
     case 'inbox-open': openInbox(); sessionChanged = false; break;   // v22.0
     case 'inbox-go':
       ui.inboxOpen = false;
@@ -15271,6 +15285,33 @@ document.addEventListener('touchcancel', segSwipeEnd);
  * 內容跟著手指移動，放開超過門檻（或快速一撥）就按下返回鈕，否則彈回原位。
  * 從切換鈕或它控制的內容（例如關係圖）開始滑的，交給切換鈕處理。 */
 const backSwipe = { page: null, button: null, startX: 0, startY: 0, dx: 0, decided: false, t0: 0 };
+
+/** v26.16 沒有返回鈕、但有上一頁的彈窗（個人頁、收費、場次…）：往右滑也能回上一頁
+ *  做法是臨時放一顆 data-action="modal-close" 的按鈕來按（modal-close 會一層一層往回） */
+function sheetBackProxy(page) {
+  const key = (document.getElementById('modal-root') || {}).dataset ? document.getElementById('modal-root').dataset.key : '';
+  const hasParent = {
+    'rank-profile': true,
+    'signup-profile': true,
+    'past-profile': true,
+    fees: !ui.feeDirty,   // 收費改了還沒存：不要一滑就丟掉
+    'signup-event': Boolean(ui.signupFromList),
+    invite: Boolean(ui.settings),
+    backup: Boolean(ui.settings),
+  }[key];
+  if (!hasParent) return null;
+  return {
+    isConnected: true,
+    click() {
+      const b = document.createElement('button');
+      b.dataset.action = 'modal-close';
+      b.hidden = true;
+      page.appendChild(b);
+      b.click();
+      b.remove();
+    },
+  };
+}
 const BACK_SWIPE_PX = 80;
 
 document.addEventListener('touchstart', (e) => {
@@ -15279,7 +15320,7 @@ document.addEventListener('touchstart', (e) => {
   const modal = e.target.closest('.modal');
   if (!modal || e.target.closest('.seg, input, textarea, select, iframe, .ev-map, .mg-scroll, .c-spark') || segForTarget(e.target)) return;
   const page = modal.querySelector('.modal-page');
-  const button = page && page.querySelector('.past-back');
+  const button = page && (page.querySelector('.past-back') || sheetBackProxy(page));
   if (!button) return;
   Object.assign(backSwipe, { page, button, startX: e.touches[0].clientX, startY: e.touches[0].clientY, dx: 0, decided: false, t0: Date.now() });
 }, { passive: true });
