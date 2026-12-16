@@ -1911,7 +1911,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '27.0';
+const APP_VERSION = '27.1';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -15273,6 +15273,7 @@ document.addEventListener('touchcancel', segScrubEnd);
 // 從手指按到的元素往上找：哪一層的前面兄弟是 data-swipe 切換鈕，就是它控制的內容
 function segForTarget(target) {
   if (target && target.closest && target.closest('.c-spark')) return null;   // v26.15 走勢圖上左右滑是看每一次，不是換分頁
+  if (ui.dayOpen && target && target.closest && target.closest('.day-flow')) return null;   // v27.1 單日戰績裡往右滑是回長期，不是換分頁
   let el = target;
   while (el && el.id !== 'app' && !(el.classList && el.classList.contains('modal-page'))) {
     let prev = el.previousElementSibling;
@@ -15417,6 +15418,13 @@ function backSwipeEnd() {
   const fast = dx > 50 && dx / Math.max(1, Date.now() - t0) > 0.5;   // 快速一撥
   if ((dx >= BACK_SWIPE_PX || fast) && button.isConnected) {
     button.click();   // 返回後新的一頁會從左邊滑進來
+    // v27.1 同一頁換內容（例如單日 → 長期）時 .modal-page 不會換新的，要把手指拖出來的位移清掉，不然會卡在右邊
+    if (page.isConnected) {
+      page.style.transition = 'none';
+      page.style.transform = '';
+      page.style.opacity = '';
+      requestAnimationFrame(() => { if (page.isConnected) page.style.transition = ''; });
+    }
     return;
   }
   page.style.transition = 'transform 0.25s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.25s ease';
