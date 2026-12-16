@@ -1911,7 +1911,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '27.1';
+const APP_VERSION = '27.3';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -3787,17 +3787,6 @@ function renderCloudSettings() {
     </div>
     </div>
     <div class="mg-sec">
-    <h5 class="mg-h">收費</h5>
-    <div class="row">
-      <span class="label">場地費</span>
-      <span class="fee-set">$<input type="number" inputmode="numeric" min="0" data-fee-setting="feeCourtHour" value="${cloud.feeUnit || ''}" placeholder="0" aria-label="每面每小時場地費"><small>／面／小時</small></span>
-    </div>
-    <div class="row" style="margin-top:8px">
-      <span class="label">沒帶球加收</span>
-      <span class="fee-set">$<input type="number" inputmode="numeric" min="0" data-fee-setting="feeBall" value="${cloud.feeBall === undefined ? FEE_BALL_DEFAULT : cloud.feeBall}" aria-label="沒帶球加收"><small>／人</small></span>
-    </div>
-    </div>
-    <div class="mg-sec">
     <h5 class="mg-h">球友帳號</h5>
     ${renderMembersAdmin()}
     <div class="set-actions">
@@ -5036,7 +5025,8 @@ function newEventForm(ev) {
     editId: null, date: localDateKey(), start: last.start || '19:00', end: last.end || '22:00',
     venue: last.venue || '', place: last.place || '', note: '', courts: Number(last.courts) || 2,
     cap: (Number(last.courts) || 2) * SIGNUP_PER_COURT, capAuto: true,
-    feeUnit: cloud.feeUnit || 0, feeBall: cloud.feeBall === undefined ? FEE_BALL_DEFAULT : cloud.feeBall,   // v26.3 預設用球團管理的設定
+    // v27.2 球團管理的收費設定拿掉了：新場次沿用上一場的收費（舊場次沒填就用以前球團的設定）
+    feeUnit: eventFee(last, 'feeUnit'), feeBall: eventFee(last, 'feeBall'),
     repeat: { on: false, days: [], weeks: REPEAT_WEEKS_DEFAULT },
   };
 }
@@ -5803,9 +5793,7 @@ function renderFeesModal() {
   const c = feeAmounts(d);
   const money = (n) => `$${n.toLocaleString('en-US')}`;
   return `${head}
-    ${d.unit ? '' : d.eventId ? '<p class="cloud-error">這個場次還沒填場地費，請到場次的「編輯場次」填。</p>'
-    : `<p class="cloud-error">還沒設定場地費單價。</p>
-      <button class="btn-outline btn-block" data-action="drawer-go" data-target="cloud">到球團管理設定</button>`}
+    ${d.unit ? '' : '<p class="cloud-error">還沒有場地費，在下面「單場」填這天每面每小時多少錢。</p>'}
     <div class="fee-top">
       <div class="fee-line">
         <label><input type="number" inputmode="numeric" min="0" max="50" data-fee="courts" value="${d.courts}"><span>面</span></label>
@@ -8073,7 +8061,19 @@ function renderDayFlow(name, who) {
   return `<div class="day-flow${anim}">${renderLongProfileBody(name)}</div>`;
 }
 
-function openDayFlow(who, name, id) {
+async function openDayFlow(who, name, id, btn) {
+  // v27.3 那天的紀錄還沒讀過：先在按鈕上顯示「讀取中…」，讀完才換頁
+  //（不然會先換成很短的「載入中…」，面板縮下去再撐開，看起來上下跳一下）
+  if (id && id !== 'today' && !past.cache[id] && cloud.fb) {
+    if (btn) { btn.textContent = '讀取中…'; btn.disabled = true; }
+    pastDayLoad.error = '';
+    await loadPastDay(id);
+    if (!past.cache[id]) {
+      showToast(pastDayLoad.error || '讀不到這一天的紀錄');
+      renderModal();
+      return;
+    }
+  }
   ui.dayOpen = id ? { who, name, id } : null;
   ui.dayAnim = true;
   renderModal();
@@ -14356,7 +14356,7 @@ function handleAction(el) {
     case 'fees-open': fees.forEvent = null; openFees(el.dataset.id || state.sessionId); sessionChanged = false; break;
     case 'fees-event': openFeesForEvent(signup.events.find((e) => e.id === el.dataset.id)); sessionChanged = false; break;
     case 'fees-save': saveFees(); sessionChanged = false; break;
-    case 'spark-day': openDayFlow(el.closest('.my-card') ? 'my' : 'profile', el.dataset.name, el.dataset.id); sessionChanged = false; break;
+    case 'spark-day': openDayFlow(el.closest('.my-card') ? 'my' : 'profile', el.dataset.name, el.dataset.id, el); sessionChanged = false; break;
     case 'day-close': openDayFlow(null, null, null); sessionChanged = false; break;
     case 'fee-notify': notifyFees(); sessionChanged = false; break;
     case 'fee-claim': claimFeePaid(el.dataset.id, el.dataset.value === '1'); sessionChanged = false; break;
