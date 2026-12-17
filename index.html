@@ -1783,6 +1783,9 @@
   .a-rank b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .a-rank > span { text-align: right; font-size: calc(16px * var(--fs, 1)); font-weight: 700; }
   .a-rank > span small { display: block; font-size: calc(12px * var(--fs, 1)); font-weight: 400; opacity: 0.7; }
+  /* v27.4 深淺色圓形擴散：關掉預設的淡入淡出，只用 JS 畫圓 */
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+  ::view-transition-new(root) { z-index: 2; }
   /* v26.0 收費 */
   .fee-set { display: inline-flex; align-items: center; gap: 4px; }
   .fee-set input { width: 88px; padding: 6px 8px; text-align: right; }
@@ -1911,7 +1914,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '27.3';
+const APP_VERSION = '27.4';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -2381,6 +2384,36 @@ function applyAppearance() {
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', dark ? '#111713' : '#E9EEE6');
   try { applyUiTheme(); } catch (e) { /* 程式剛載入、cloud 還沒建立：之後會再套用 */ }   // 深淺色的配色算法不同
+}
+
+/** v27.4 切換深淺色：新的顏色從按下的按鈕位置用圓形擴散蓋滿畫面（View Transitions）。
+ *  不支援、減少動態效果、或深淺沒有真的改變時直接切換；0.9 秒內沒播完就跳過，避免 iPhone 卡在半途（v7.10 的教訓） */
+function switchAppearance(value, from) {
+  const wasDark = document.documentElement.getAttribute('data-appearance') === 'dark';
+  const apply = () => {
+    prefs.appearance = value;
+    applyAppearance();
+    savePrefs();
+    renderModal();
+  };
+  const willDark = value === 'dark' || (value === 'auto' && darkQuery && darkQuery.matches);
+  if (!document.startViewTransition || reduceMotion() || willDark === wasDark || !from) { apply(); return; }
+  const r = from.getBoundingClientRect();
+  const x = r.left + r.width / 2;
+  const y = r.top + r.height / 2;
+  const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+  let vt;
+  try {
+    vt = document.startViewTransition(apply);
+  } catch (err) { apply(); return; }
+  const guard = setTimeout(() => { try { vt.skipTransition(); } catch (err) { /* 已結束 */ } }, 900);
+  vt.finished.finally(() => clearTimeout(guard));
+  vt.ready.then(() => {
+    document.documentElement.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+      { duration: 560, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', pseudoElement: '::view-transition-new(root)' },
+    );
+  }).catch(() => { /* 被跳過也沒關係，顏色已經換好 */ });
 }
 
 // 「跟隨系統」時，手機切換深淺色會即時套用
@@ -14299,9 +14332,7 @@ function handleAction(el) {
       return;
     case 'settings-open': ui.settings = true; ui.settingsOnly = null; sessionChanged = false; break;
     case 'set-appearance':
-      prefs.appearance = el.dataset.value;
-      applyAppearance();
-      savePrefs();
+      switchAppearance(el.dataset.value, el);   // v27.4 深淺色從按的按鈕圓形擴散
       sessionChanged = false;
       break;
     case 'set-font':
