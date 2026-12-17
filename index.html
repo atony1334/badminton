@@ -1914,7 +1914,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '27.4';
+const APP_VERSION = '27.5';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -8080,16 +8080,14 @@ function renderDayFlow(name, who) {
   const open = ui.dayOpen && ui.dayOpen.who === who && ui.dayOpen.name === name ? ui.dayOpen.id : null;
   if (open) {
     const opt = myDayOptions(name).find((o) => o.id === open);
-    const sid = open === 'today' ? state.sessionId : open;
-    return `<div class="day-flow${anim}">
+        return `<div class="day-flow${anim}">
         <div class="day-head"><button class="day-back" data-action="day-close">‹ 長期</button><b>${opt ? opt.label : ''}</b></div>
-        ${who === 'my' ? myFeeLine(sid) : ''}
         ${renderMyDayBody(name, open)}
       </div>`;
   }
   // 還沒有存入的長期紀錄，但今天有打：直接顯示今天
   if (!aggregateRanks().some((r) => r.n === name) && myDayOptions(name).some((o) => o.id === 'today')) {
-    return `<div class="day-flow${anim}">${who === 'my' ? myFeeLine(state.sessionId) : ''}${renderMyDayBody(name, 'today')}</div>`;
+    return `<div class="day-flow${anim}">${renderMyDayBody(name, 'today')}</div>`;
   }
   return `<div class="day-flow${anim}">${renderLongProfileBody(name)}</div>`;
 }
