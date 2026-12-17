@@ -533,6 +533,19 @@
   @keyframes sk-shine { to { transform: translateX(100%); } }
   .sk-court { height: 250px; margin-bottom: 14px; }
   .sk-bench { height: 150px; }
+  /* v27.6 面板讀取中：用跟內容一樣形狀的骨架，不顯示「讀取中…」文字 */
+  .sk-list { display: grid; gap: 10px; margin: 8px 0; }
+  .sk-list .sk { border-radius: 14px; }
+  .sk-list .sk.sk-h { height: var(--h, 64px); }
+  .sk-list .sk.sk-half { width: 55%; }
+  /* v27.6 存好的按鈕：打勾彈一下 */
+  .btn-done { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+  .btn-done i { font-style: normal; display: inline-grid; place-items: center; width: 1.25em; height: 1.25em; border-radius: 50%;
+    background: currentColor; }
+  .btn-done.pop i { animation: done-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .btn-done i::before { content: '✓'; color: var(--court-dark); font-size: 0.8em; font-weight: 800; line-height: 1; }
+  @keyframes done-pop { from { transform: scale(0); } to { transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .btn-done.pop i { animation: none; } }
   .sk-note { text-align: center; color: var(--muted); font-size: calc(14px * var(--fs, 1)); margin: 12px 0 0; }
   @media (prefers-reduced-motion: reduce) {
     .app-enter, .sk::after, .boot-dots span { animation: none; }
@@ -1914,7 +1927,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '27.5';
+const APP_VERSION = '27.6';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -5714,6 +5727,7 @@ async function openFees(sid) {
   if (!day || !cloudReady()) return;
   ui.feesFor = sid;
   ui.feeDraft = null;
+  ui.feeDoneAt = 0;
   ui.feeError = '';
   renderModal();
   try {
@@ -5787,7 +5801,7 @@ async function saveFees() {
     fees.saved[sid] = Object.assign({}, prevDoc, { people });
     calc.rows.forEach((r) => { if (r.paid && fees.claims[sid]) delete fees.claims[sid][r.n]; });
     ui.feeDirty = false;
-    showToast('已儲存收費');
+    ui.feeDoneAt = Date.now();   // v27.6 按鈕上打勾，不另外跳提示
   } catch (err) {
     showToast(err && err.code === 'permission-denied' ? '儲存失敗：規則還沒更新' : cloudErrorText(err));
   }
@@ -5822,7 +5836,7 @@ function renderFeesModal() {
   const head = `<h3>收費${day ? `・${pastDateText(new Date(feeDayDate(day).replace(/-/g, '/')).getTime())}` : ''}</h3>`;
   const back = '<button class="btn-ghost btn-block" data-action="fees-close">完成</button>';
   if (ui.feeError) return `${head}<p class="cloud-error">${escapeHtml(ui.feeError)}</p>${back}`;
-  if (!day || !d) return `${head}<p class="sub">載入中…</p>`;
+  if (!day || !d) return `${head}${skel(SKEL.fee)}`;
   const c = feeAmounts(d);
   const money = (n) => `$${n.toLocaleString('en-US')}`;
   return `${head}
@@ -5863,7 +5877,7 @@ function renderFeesModal() {
     </table>
     <p class="fee-sum num">合計 ${money(c.sum)}・已收 ${money(c.got)}（${c.rows.filter((r) => r.paid).length}/${c.rows.length} 人）</p>
     ${(() => { const n = c.rows.filter((r) => !r.paid && (fees.claims[sid] || {})[r.n]).length; return n ? `<p class="fee-claim-note">${n} 人說已付，確認後勾「已付」再儲存</p>` : ''; })()}
-    <button class="btn-primary btn-block" data-action="fees-save" ${fees.busy || !ui.feeDirty ? 'disabled' : ''}>${fees.busy ? '儲存中…' : ui.feeDirty ? '儲存' : '已儲存'}</button>
+    <button class="btn-primary btn-block" data-action="fees-save" ${fees.busy || !ui.feeDirty ? 'disabled' : ''}>${fees.busy ? '儲存中…' : ui.feeDirty ? '儲存' : ui.feeDoneAt && Date.now() - ui.feeDoneAt < 3000 ? `<span class="btn-done${Date.now() - ui.feeDoneAt < 400 ? ' pop' : ''}"><i aria-hidden="true"></i>已儲存</span>` : '已儲存'}</button>
     ${renderFeeNotify(sid, c)}
     ${back}`;
 }
@@ -6309,7 +6323,7 @@ function renderSignupListModal() {
     : [];
   loadPastCounts(past);
   const body = !signup.ready
-    ? '<p class="sub">讀取中…</p>'
+    ? skel(SKEL.cards)
     : upcoming.length
       ? upcoming.map(renderEventCard).join('')
       : `<p class="sub ev-empty">${admin ? '還沒有場次。按上面的按鈕開一場，再把報名連結貼到 LINE 群組。' : '目前沒有開放報名的場次。'}</p>`;
@@ -6321,7 +6335,7 @@ function renderSignupListModal() {
       <button data-action="signup-view" data-value="calendar" aria-pressed="${view === 'calendar'}">月曆</button>
     </div>
     ${admin ? '<button class="btn-primary btn-block" data-action="event-new">＋ 開新場次</button>' : renderCalSubscribe()}
-    ${view === 'calendar' ? (signup.ready ? renderSignupCalendar() : '<p class="sub">讀取中…</p>') : `
+    ${view === 'calendar' ? (signup.ready ? renderSignupCalendar() : skel(SKEL.calendar)) : `
     <div class="ev-cards">${body}</div>
     ${past.length ? `<h4 class="profile-h">已經過去的場次</h4><div class="ev-cards past">${past.map(renderEventCard).join('')}</div>` : ''}`}
     <button class="btn-primary btn-block" style="margin-top:14px" data-action="modal-close" data-sheet-close>關閉</button>`;
@@ -6422,7 +6436,7 @@ function renderGuestBox(ev, ranked) {
       ${canAdd ? `<div class="ev-add">
         <label class="sr-only" for="guest-name">幫朋友報名</label>
         <input type="text" id="guest-name" maxlength="${SIGNUP_NAME_MAX}" placeholder="幫朋友報名（最多 ${SIGNUP_GUEST_MAX} 位）" value="${escapeHtml(ui.guestName || '')}">
-        <button class="btn-outline guest-btn" data-action="guest-submit" ${signup.busy ? 'disabled' : ''}>報名</button>
+        <button class="btn-outline guest-btn" data-action="guest-submit" ${signup.busy ? 'disabled' : ''}>${signup.busy ? '送出中…' : '報名'}</button>
       </div>
       <p class="sub guest-note">照報名時間排序；朋友不能來時請記得幫他取消。</p>` : ''}
     </div>`;
@@ -6444,7 +6458,7 @@ function renderSignupEventModal() {
   const ev = signup.events.find((e) => e.id === ui.signupId);
   if (!ev) {
     return `
-      <p class="sub">${signup.ready ? '找不到這個場次，可能已經被刪除。' : '讀取中…'}</p>
+      ${signup.ready ? '<p class="sub">找不到這個場次，可能已經被刪除。</p>' : skel(SKEL.day)}
       <button class="btn-outline btn-block past-back ev-back" data-action="signup-back">← 所有場次</button>
       <button class="btn-primary btn-block" style="margin-top:8px" data-action="modal-close" data-sheet-close>關閉</button>`;
   }
@@ -6535,7 +6549,7 @@ function renderEventFormModal() {
       <textarea id="ev-note" maxlength="200" placeholder="例如：場地費 150 元，請自備球">${escapeHtml(f.note)}</textarea>
     </div>
     <button class="btn-primary btn-block" style="margin-top:14px" data-action="event-save" ${signup.busy ? 'disabled' : ''}>
-      ${f.editId ? '儲存' : (() => { const n = repeatDates(f).length; return n > 1 ? `建立 ${n} 場並開放報名` : '建立並開放報名'; })()}</button>
+      ${signup.busy ? (f.editId ? '儲存中…' : '建立中…') : f.editId ? '儲存' : (() => { const n = repeatDates(f).length; return n > 1 ? `建立 ${n} 場並開放報名` : '建立並開放報名'; })()}</button>
     <button class="btn-ghost btn-block" data-action="event-form-cancel">取消</button>`;
 }
 
@@ -7345,10 +7359,30 @@ async function openPastSession(id) {
   renderModal();
 }
 
+// v27.6 讀取中的骨架：heights 是每一塊的高度（px），'h' 開頭的數字代表只有半寬的短條
+function skel(heights) {
+  const rows = heights.map((h) => {
+    const half = typeof h === 'string' && h[0] === 'h';
+    const px = half ? Number(h.slice(1)) : h;
+    return `<div class="sk sk-h${half ? ' sk-half' : ''}" style="--h:${px}px"></div>`;
+  }).join('');
+  return `<div class="sk-list" role="status" aria-busy="true" aria-label="讀取中">${rows}</div>`;
+}
+const SKEL = {
+  cards: [96, 96, 96],
+  list: [58, 58, 58, 58, 58],
+  calendar: [44, 300],
+  fee: [110, 52, 52, 52, 52],
+  day: ['h22', 120, 76, 60, 60],
+  stats: [160, 76, 60, 60],
+  board: [150, 48, 48, 48],
+  wishes: [84, 84, 84],
+};
+
 function renderPastListModal() {
   const list = ranks.list.slice().sort((a, b) => (b.date || 0) - (a.date || 0));
   const body = ranks.status === 'loading' && !list.length
-    ? '<p class="sub">載入中…</p>'
+    ? skel(SKEL.list)
     : ranks.status === 'error' && !list.length
       ? `<p class="cloud-error">${escapeHtml(ranks.error)}</p>`
       : list.length
@@ -7400,7 +7434,7 @@ function resumePastSession(id) {
 function renderPastSessionModal() {
   const id = ui.pastId;
   const head = `<button class="btn-ghost past-back" data-action="past-back">‹ 歷史球局</button>`;
-  if (past.loading === id) return `${head}<p class="sub">載入中…</p>`;
+  if (past.loading === id) return `${head}${skel(SKEL.day)}`;
   if (!past.cache[id]) {
     return `${head}<p class="cloud-error">${escapeHtml(past.error || '讀取失敗')}</p>
       <button class="btn-primary btn-block" style="margin-top:14px" data-action="past-back">返回</button>`;
@@ -7840,7 +7874,7 @@ function renderRankBoardPane(all, board, rows, sessions, loading) {
         <button class="${step[i]} ${p.n === myself ? 'is-me' : ''}" data-action="rank-open" data-name="${escapeHtml(p.n)}">
           <em class="num">${p.place}</em><b>${escapeHtml(p.n)}${meTag(p.n)}</b><small class="num">${boardValueText(p, board)}</small>
         </button>` : '<span class="a-pod-gap"></span>')).join('')}</div>`
-    : `<p class="a-empty">${escapeHtml(empty)}</p>`}
+    : loading ? skel(SKEL.board) : `<p class="a-empty">${escapeHtml(empty)}</p>`}
       <p class="a-foot num">累計 ${sessions.length} 次球局、${sessions.reduce((n, s) => n + s.matchCount, 0)} 場${lastSaved ? `・最近存入 ${lastSaved}` : ''}</p>
     </div>
     ${ranks.status === 'error' ? `<p class="cloud-error">${escapeHtml(ranks.error)}</p>` : ''}
@@ -8052,7 +8086,7 @@ function renderMyDayBody(name, dayId) {
   const day = past.cache[dayId];
   if (!day) {
     if (!pastDayLoad.error) setTimeout(() => loadPastDay(dayId), 0);
-    return `<p class="sub" style="margin:8px 0">${pastDayLoad.error ? escapeHtml(pastDayLoad.error) : '載入中…'}</p>`;
+    return pastDayLoad.error ? `<p class="sub" style="margin:8px 0">${escapeHtml(pastDayLoad.error)}</p>` : skel(SKEL.day);
   }
   const today = state;
   try {
@@ -11572,7 +11606,7 @@ function renderLongProfileBody(name) {
     return '<p class="sub" style="margin:8px 0">長期戰績需要雲端同步：管理者登入並「存入長期紀錄」後才會累積。</p>';
   }
   if (ranksStale() || ranks.status === 'error') setTimeout(() => loadRanks(), 0);
-  if (ranks.status === 'loading' && !ranks.list.length) return '<p class="sub" style="margin:8px 0">載入中…</p>';
+  if (ranks.status === 'loading' && !ranks.list.length) return skel(SKEL.stats);
   const all = aggregateRanks();
   const p = all.find((r) => r.n === name);
   if (!p) return '<p class="sub" style="margin:8px 0">還沒有存入的長期紀錄。</p>';
@@ -12114,7 +12148,7 @@ function renderWishModal() {
   const body = wishes.status === 'error'
     ? `<p class="cloud-error">${escapeHtml(wishes.error)}</p>`
     : wishes.status !== 'ready'
-      ? '<p class="sub">載入中…</p>'
+      ? skel(SKEL.wishes)
       : list.length
         ? `<ul class="wish-list">${list.map((w) => renderWishCard(w, role)).join('')}</ul>`
         : '<p class="sub wish-empty">還沒有人許願。</p>';
