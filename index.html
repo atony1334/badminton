@@ -1822,6 +1822,31 @@
   .fee-top span { white-space: nowrap; font-size: calc(14px * var(--fs, 1)); }
   .fee-top label > span:last-child { margin-left: 2px; }
   .fee-top .fee-total { align-self: flex-end; }
+  .fee-mode-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .fee-top-open { gap: 0; padding: 12px 14px; }
+  .fee-top-mini { flex-direction: row; align-items: center; gap: 8px; width: 100%; padding: 12px 14px; text-align: left; font: inherit; border: 0; }
+  .fee-top-mini .fee-mini-l { display: flex; flex-direction: column; gap: 2px; }
+  .fee-top-mini .fee-mini-l small { color: var(--muted); font-size: calc(13px * var(--fs, 1)); }
+  .fee-top-mini .fee-total { margin-left: auto; align-self: center; }
+  .fee-chev { width: 28px; height: 28px; display: grid; place-items: center; flex: none; border-radius: 50%;
+    background: color-mix(in srgb, var(--court-dark) 10%, transparent); color: var(--court-dark); }
+  :root[data-appearance="dark"] .fee-chev { color: var(--ink); background: rgba(255, 255, 255, 0.08); }
+  .fee-chev svg { width: 16px; height: 16px; transition: transform 0.25s ease; }
+  .fee-chev.up svg { transform: rotate(180deg); }
+  .fee-chev-btn { margin-left: 8px; padding: 0; background: none; border: 0; }
+  .fee-row { display: grid !important; grid-template-columns: 1fr auto; align-items: center; min-height: 44px;
+    border-top: 1px solid color-mix(in srgb, var(--court-dark) 12%, transparent); }
+  .fee-row > span:first-child { color: var(--muted); font-size: calc(15px * var(--fs, 1)); }
+  .fee-row .fee-v { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; font-size: calc(15px * var(--fs, 1)); }
+  .fee-top .fee-row input { width: 76px; padding: 6px 8px; text-align: right; }
+  .fee-row em { font-style: normal; color: var(--muted); min-width: 3.4em; text-align: left; white-space: nowrap; }
+  .fee-sum { display: flex; align-items: baseline; justify-content: space-between; padding-top: 10px;
+    border-top: 1.5px solid color-mix(in srgb, var(--court-dark) 30%, transparent); }
+  .fee-sum > span { color: var(--muted); }
+  .fee-mode-head .fee-mode-seg { margin-left: auto; }
+  .fee-mode-seg button { padding: 4px 12px; font-size: calc(13px * var(--fs, 1)); }
+  .fee-tiers { gap: 6px 10px; }
+  .fee-tiers label > span:first-child { color: var(--muted); font-size: calc(13px * var(--fs, 1)); margin-right: 2px; }
   .fee-top label { display: inline-flex; align-items: center; gap: 4px; }
   .fee-top input { width: 62px; padding: 6px 6px; text-align: center; }
   .fee-top i { font-style: normal; opacity: 0.7; }
@@ -1927,7 +1952,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '27.6';
+const APP_VERSION = '27.7';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -5687,8 +5712,25 @@ function feeDefaults(day) {
     hours: evHours || Math.max(span, 0.5),
     unit: eventFee(ev, 'feeUnit'),
     ball: eventFee(ev, 'feeBall'),
+    ...courtModeDefaults(),
     people,
   };
+}
+
+// v27.7 場地費兩種算法：split＝總場地費依時數平分（原本的）；tier＝每人照打幾小時收固定價（1／2／3 小時以上）
+const FEE_TIER_N = 3;
+function courtModeDefaults(saved) {
+  return {
+    courtMode: saved && saved.courtMode === 'tier' ? 'tier' : 'split',
+    courtTier: saved && Array.isArray(saved.courtTier) && saved.courtTier.length === FEE_TIER_N
+      ? saved.courtTier.map((x) => Number(x) || 0) : null,
+  };
+}
+
+/** 依時數的價錢：未滿 1 小時算 1 小時，超過 3 小時算 3 小時以上 */
+function courtTierFor(d, h) {
+  if (!(h > 0) || !d.courtTier) return 0;
+  return Number(d.courtTier[Math.min(FEE_TIER_N, Math.ceil(h - 1e-9)) - 1]) || 0;
 }
 
 /** 算出每個人的金額 */
@@ -5700,7 +5742,9 @@ function feeAmounts(d) {
   const rows = names.map((n) => {
     const p = d.people[n];
     const ball = p.ownBall ? 0 : (d.ball || 0);
-    const raw = (sumH ? (total * (Number(p.h) || 0)) / sumH : 0) + ball;
+    const court = d.courtMode === 'tier' ? courtTierFor(d, Number(p.h) || 0)
+      : sumH ? (total * (Number(p.h) || 0)) / sumH : 0;
+    const raw = court + ball;
     // v26.9 一律往上湊（不四捨五入），合計一定 ≥ 總額，管理者不會虧；1e-9 避免 325.0000001 被多算一格
     const amount = raw > 0 ? Math.ceil(raw / FEE_ROUND - 1e-9) * FEE_ROUND : 0;
     return { n, h: Number(p.h) || 0, ownBall: Boolean(p.ownBall), paid: Boolean(p.paid), court: amount - ball, ball, amount };
@@ -5728,6 +5772,7 @@ async function openFees(sid) {
   ui.feesFor = sid;
   ui.feeDraft = null;
   ui.feeDoneAt = 0;
+  ui.feeTopOpen = false;   // v27.7 每次打開都先收起
   ui.feeError = '';
   renderModal();
   try {
@@ -5756,7 +5801,7 @@ async function openFees(sid) {
     courts: saved.courts, hours: saved.hours,
     unit: saved.unit || base.unit,
     ball: saved.ball === undefined ? base.ball : saved.ball,
-  }) : base;
+  }, courtModeDefaults(saved)) : base;
   // 存過的人照存的；後來才加的人用預設
   draft.people = Object.assign({}, base.people);
   if (saved && saved.people) {
@@ -5781,6 +5826,7 @@ async function saveFees() {
   const prevDoc = fees.saved[sid] || {};
   const feeDoc = {
     date, eventId: d.eventId || '', courts: d.courts, hours: d.hours, unit: d.unit, ball: d.ball,
+    courtMode: d.courtMode || 'split', courtTier: d.courtTier || null,
     total: calc.total, people, updatedAt: serverTimestamp(), by: cloud.user ? cloud.user.uid : '',
   };
   // v26.14 mergeFields：只覆蓋這幾欄（people 整個換掉），上次通知的 notifyAt／notifiedCount 原封不動，不會再送一次
@@ -5818,6 +5864,7 @@ document.addEventListener('change', (e) => {
   else if (el.dataset.fee === 'hours') d.hours = roundHalf(num(el.value, 24));
   else if (el.dataset.fee === 'unit') d.unit = Math.round(num(el.value, FEE_MAX));   // v26.4 收費頁也能改單價、球錢（只改這天）
   else if (el.dataset.fee === 'ball') d.ball = Math.round(num(el.value, FEE_MAX));
+  else if (el.dataset.feeTier !== undefined && d.courtTier) d.courtTier[Number(el.dataset.feeTier)] = Math.round(num(el.value, FEE_MAX));
   else if (el.dataset.feeH !== undefined && d.people[el.dataset.feeH]) d.people[el.dataset.feeH].h = roundHalf(num(el.value, 24));
   else if (el.dataset.feeBall !== undefined && d.people[el.dataset.feeBall]) d.people[el.dataset.feeBall].ownBall = el.checked;
   else if (el.dataset.feePaid !== undefined && d.people[el.dataset.feePaid]) d.people[el.dataset.feePaid].paid = el.checked;
@@ -5840,23 +5887,38 @@ function renderFeesModal() {
   const c = feeAmounts(d);
   const money = (n) => `$${n.toLocaleString('en-US')}`;
   return `${head}
-    ${d.unit ? '' : '<p class="cloud-error">還沒有場地費，在下面「單場」填這天每面每小時多少錢。</p>'}
-    <div class="fee-top">
-      <div class="fee-line">
-        <label><input type="number" inputmode="numeric" min="0" max="50" data-fee="courts" value="${d.courts}"><span>面</span></label>
-        <i>×</i>
-        <label><input type="number" inputmode="decimal" min="0" max="24" step="0.5" data-fee="hours" value="${d.hours}"><span>小時</span></label>
-        <i>×</i>
-        <label>$<input type="number" inputmode="numeric" min="0" data-fee="unit" value="${d.unit || ''}" placeholder="0" class="fee-money"><span>（單場）</span></label>
-      </div>
-      <div class="fee-line">
-        <i>＋</i>
-        <label>$<input type="number" inputmode="numeric" min="0" data-fee="ball" value="${d.ball}" class="fee-money"><span>（球錢）</span></label>
-        <i>×</i>
-        <span class="num">${c.ballCount} 人</span>
-      </div>
-      <b class="fee-total num">＝ ${money(c.total + (d.ball || 0) * c.ballCount)}</b>
-    </div>
+    ${d.unit || d.courtMode === 'tier' ? '' : '<p class="cloud-error">還沒有場地費，在下面「單場」填這天每面每小時多少錢。</p>'}
+    ${(() => {
+      // v27.7 上方算式：預設收起只看合計；還沒填場地費就自動展開
+      const tier = d.courtMode === 'tier';
+      const sumAll = tier ? c.sum : c.total + (d.ball || 0) * c.ballCount;
+      const open = ui.feeTopOpen || (!tier && !d.unit);
+      const chev = (up) => `<span class="fee-chev${up ? ' up' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>`;
+      if (!open) {
+        return `<button class="fee-top fee-top-mini" data-action="fee-top-toggle" aria-expanded="false" aria-label="展開場地費算式">
+          <span class="fee-mini-l"><span>每人場地費</span><small>${tier ? '依時數' : '平分'}</small></span>
+          <b class="fee-total num">＝ ${money(sumAll)}</b>${chev(false)}</button>`;
+      }
+      const row = (label, input, unit) => `<label class="fee-row"><span>${label}</span><span class="fee-v">${input}<em>${unit || ''}</em></span></label>`;
+      const numIn = (attrs, val, extra = '') => `<input type="number" inputmode="numeric" min="0" ${attrs} value="${val}" ${extra}>`;
+      const rows = tier
+        ? d.courtTier.map((v, i) => row(`${i + 1} 小時${i + 1 === FEE_TIER_N ? '以上' : ''}`, `$${numIn(`data-fee-tier="${i}"`, v)}`, '/ 人')).join('')
+        : row('面數', numIn('max="50" data-fee="courts"', d.courts), '面')
+          + row('時數', `<input type="number" inputmode="decimal" min="0" max="24" step="0.5" data-fee="hours" value="${d.hours}">`, '小時')
+          + row('每面每小時', `$${numIn('data-fee="unit"', d.unit || '', 'placeholder="0"')}`, '');
+      return `<div class="fee-top fee-top-open">
+        <div class="fee-mode-head"><span>每人場地費</span>
+          <div class="seg fee-mode-seg" role="group" aria-label="場地費算法">
+            <button data-action="fee-court-mode" data-value="split" aria-pressed="${!tier}">平分</button>
+            <button data-action="fee-court-mode" data-value="tier" aria-pressed="${tier}">依時數</button>
+          </div>
+          <button class="fee-chev-btn" data-action="fee-top-toggle" aria-expanded="true" aria-label="收起場地費算式">${chev(true)}</button>
+        </div>
+        ${rows}
+        ${row('球錢', `$${numIn('data-fee="ball"', d.ball)}`, `× ${c.ballCount} 人`)}
+        <div class="fee-sum"><span>合計</span><b class="fee-total num">${money(sumAll)}</b></div>
+      </div>`;
+    })()}
     <table class="fee-table">
       <thead><tr><th>名字</th><th class="c">時數</th>
         <th class="c"><label class="fee-all">帶球<input type="checkbox" class="fee-check" data-fee-all="ownBall" ${c.rows.length && c.rows.every((r) => r.ownBall) ? 'checked' : ''} aria-label="全部都有帶球"></label></th>
@@ -14427,6 +14489,24 @@ function handleAction(el) {
       const p = ui.feeDraft && ui.feeDraft.people[el.dataset.name];
       if (p) {
         p.h = Math.max(0, Math.min(24, roundHalf((Number(p.h) || 0) + 0.5 * Number(el.dataset.dir))));
+        ui.feeDirty = true;
+      }
+      sessionChanged = false;
+      break;
+    }
+    case 'fee-top-toggle': ui.feeTopOpen = !ui.feeTopOpen; sessionChanged = false; break;   // v27.7
+    case 'fee-court-mode': {   // v27.7 場地費：平分／依時數
+      const d = ui.feeDraft;
+      const mode = el.dataset.value === 'tier' ? 'tier' : 'split';
+      if (d && d.courtMode !== mode) {
+        // 第一次切到依時數：照平分的每小時單價帶入 1／2／3 小時的價錢（湊到 5 元），再自己改
+        if (mode === 'tier' && !d.courtTier) {
+          const total = (d.unit || 0) * (d.courts || 0) * (d.hours || 0);
+          const sumH = Object.values(d.people).reduce((s, p) => s + (Number(p.h) || 0), 0);
+          const rate = sumH ? total / sumH : 0;
+          d.courtTier = Array.from({ length: FEE_TIER_N }, (_, i) => Math.ceil((rate * (i + 1)) / FEE_ROUND - 1e-9) * FEE_ROUND);
+        }
+        d.courtMode = mode;
         ui.feeDirty = true;
       }
       sessionChanged = false;
