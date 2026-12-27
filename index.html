@@ -571,6 +571,12 @@
   .bond-names small { color: var(--muted); margin-left: 4px; }
   .bond-row .btn-ghost { padding: 4px 6px; font-size: calc(13px * var(--fs, 1)); }
   .bond-add { flex-wrap: nowrap; gap: 6px; }
+  .bond-more { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; padding: 4px 0; background: none; border: 0;
+    color: var(--muted); font-size: calc(13px * var(--fs, 1)); }
+  .bond-more .fee-chev { width: 20px; height: 20px; background: none; color: var(--muted); }
+  .bond-more .fee-chev svg { width: 13px; height: 13px; }
+  .bond-more-body { margin-top: 4px; }
+  .bond-more-body > .bond-list { margin-top: 4px; }
   .bond-add select { flex: 1; min-width: 0; height: 44px; }
   .home-admin { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
   .join-panel { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
@@ -1952,7 +1958,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '27.7';
+const APP_VERSION = '28.0';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -2078,7 +2084,7 @@ function createDefaultState() {
     nextId: 1,
     nextPins: [],       // 管理者手動拉進「下一場」的人（id）
     nextSkips: [],      // 管理者手動從「下一場」換出去的人（id）；排完下一場就清空，回到一般等待
-    bonds: [],          // 搭檔綁定 [{a: 名字, b: 名字, on: true}]：同一隊上場；開新的一天會保留
+    bonds: [],          // 搭檔綁定 [{a: 名字, b: 名字, on: true, type?: 'apart'}]：預設同一隊上場；type 'apart' 是不同場（v28.0）；開新的一天會保留
     sessionId: newSessionId(),   // 這次球局的代碼：雲端封存用
     updatedAt: 0,                // 最後修改時間：換手機時判斷本機和雲端哪份比較新
   };
@@ -8361,7 +8367,26 @@ function nextUpPlayers(needTotal = TEAM_SIZE[state.mode] * 2) {
 const BOND_SPLIT_PENALTY = 100000;   // 綁定的兩人被分到不同隊：幾乎禁止
 
 function bondsActive() {
-  return TEAM_SIZE[state.mode] === 2 ? (state.bonds || []).filter((b) => b.on) : [];
+  return TEAM_SIZE[state.mode] === 2 ? (state.bonds || []).filter((b) => b.on && b.type !== 'apart') : [];
+}
+
+/* v28.0 不遇到：開啟的 apart 綁定，兩人不會排在同一場（不當隊友也不當對手；單打雙打都適用）。
+ * 只有真的排不出來（例如人數剛好、每種組合都會碰到）才排在一起。 */
+function apartPairs() {
+  const byName = new Map(state.players.map((p) => [p.name, p.id]));
+  return (state.bonds || [])
+    .filter((b) => b.on && b.type === 'apart' && byName.has(b.a) && byName.has(b.b))
+    .map((b) => [byName.get(b.a), byName.get(b.b)]);
+}
+
+function isApartPair(a, b) {
+  return apartPairs().some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+}
+
+/** 這群人裡有沒有不該遇到的兩個人 */
+function apartOk(ids) {
+  const set = new Set(ids);
+  return apartPairs().every(([x, y]) => !(set.has(x) && set.has(y)));
 }
 
 /** 這位球員開啟中的綁定搭檔 id（沒有就 null） */
@@ -8382,8 +8407,9 @@ function isBondPair(a, b) {
 function takeWithBonds(ordered, count) {
   const pool = new Set(ordered.map((p) => p.id));
   const out = [];
+  const clash = (p) => out.some((x) => isApartPair(x.id, p.id));
   ordered.forEach((p) => {
-    if (out.length >= count || out.includes(p)) return;
+    if (out.length >= count || out.includes(p) || clash(p)) return;   // v28.0 會遇到不想遇到的人：先跳過
     const mate = bondPartnerId(p.id);
     const mateP = mate !== null && pool.has(mate) ? ordered.find((x) => x.id === mate) : null;
     if (mateP && !out.includes(mateP)) {
@@ -8585,8 +8611,17 @@ function pickMatch(needTotal) {
     clearNextOverride();
     return bestSplit(ids);
   }
+  const first = pickMatchAuto(ranked, needTotal, true);
+  // v28.0 「不遇到」的兩人被排在同場（連等太久被硬排、或候選太窄）：不硬排、候選放寬再挑一次，挑得開就用這組
+  if (first && apartPairs().length && !apartOk(first.teamA.concat(first.teamB))) {
+    const retry = pickMatchAuto(ranked, needTotal, false, true);
+    if (retry && apartOk(retry.teamA.concat(retry.teamB))) return retry;
+  }
+  return first;
+}
 
-  const limit = waitLimit(needTotal);
+function pickMatchAuto(ranked, needTotal, useOverdue, wide = false) {
+  const limit = useOverdue ? waitLimit(needTotal) : Infinity;
   const availIds = new Set(ranked.map((p) => p.id));
   const mateOf = (p) => { const m = bondPartnerId(p.id); return m !== null && availIds.has(m) ? m : null; };
   // 連等達上限的人：有綁定的話搭檔一起上（放不下兩人就先跳過這組）
@@ -8596,6 +8631,7 @@ function pickMatch(needTotal) {
     .sort((a, b) => b.wait - a.wait || comparePriority(a, b))
     .forEach((p) => {
       if (overdue.length >= needTotal || overdue.includes(p)) return;
+      if (overdue.some((x) => isApartPair(x.id, p.id))) return;   // v28.0 不遇到：這場先不排他
       const m = mateOf(p);
       const mateP = m !== null ? ranked.find((x) => x.id === m) : null;
       if (mateP && !overdue.includes(mateP)) {
@@ -8604,13 +8640,16 @@ function pickMatch(needTotal) {
         overdue.push(p);
       }
     });
-  const rest = ranked.filter((p) => !overdue.includes(p));
+  const restAll = ranked.filter((p) => !overdue.includes(p));
   const openSlots = needTotal - overdue.length;
+  // v28.0 跟已經要上場的人「不遇到」的，先不列入；剩下的人不夠才放回來
+  const restClear = restAll.filter((p) => !overdue.some((x) => isApartPair(x.id, p.id)));
+  const rest = restClear.length >= openSlots ? restClear : restAll;
 
   if (openSlots === 0) return bestSplit(overdue.map((p) => p.id));
 
   const boundary = priorityLevel(rest[Math.min(openSlots, rest.length) - 1]);
-  const candidates = rest.filter((p) => priorityLevel(p) <= boundary + 1).slice(0, CANDIDATE_LIMIT);
+  const candidates = (wide ? rest : rest.filter((p) => priorityLevel(p) <= boundary + 1)).slice(0, CANDIDATE_LIMIT);
   // 候選人有綁定：搭檔也放進候選，才有機會兩人一起上
   candidates.slice().forEach((p) => {
     const m = mateOf(p);
@@ -8623,10 +8662,12 @@ function pickMatch(needTotal) {
   const minBenched = Math.min(...candidates.map(effectiveBenched));
 
   let best = null;
+  let apartBest = null;  // v28.0 綁定湊不起來時，至少不讓「不遇到」的人同場
   let bondFree = null;   // 萬一綁定讓所有組合都不成立，退回不看綁定的最佳解
   for (const combo of combinations(candidates, openSlots)) {
     const chosen = overdue.concat(combo);
-    const ok = bondOk(chosen);
+    const apart = apartOk(chosen.map((p) => p.id));
+    const ok = apart && bondOk(chosen);
     const split = bestSplit(chosen.map((p) => p.id));
     const levelCost = (LEVEL_COST_BY_FAIRNESS[state.fairness] || 20) * (combo.reduce((sum, p) => sum + priorityLevel(p), 0) - idealLevel);
     const waitScore = combo.reduce((sum, p) => sum + p.wait * p.wait, 0);
@@ -8634,9 +8675,10 @@ function pickMatch(needTotal) {
     const score = split.penalty + levelCost - WAIT_WEIGHT * waitScore - BENCH_WEIGHT * benchScore
       + skillSpreadCost(chosen.map((p) => p.id));   // v23.0 程度接近的一起打
     if (ok && (!best || score < best.score)) best = Object.assign({ score }, split);
+    if (apart && (!apartBest || score < apartBest.score)) apartBest = Object.assign({ score }, split);
     if (!bondFree || score < bondFree.score) bondFree = Object.assign({ score }, split);
   }
-  return best || bondFree;
+  return best || apartBest || bondFree;
 }
 
 function updatePairs(teamA, teamB, delta) {
@@ -10062,10 +10104,9 @@ function renderRoster() {
   }).join('');
   return `<table class="roster-table">
     <colgroup><col><col class="c-num"><col class="c-wait"><col class="c-status">${canEdit ? '<col class="c-switch">' : ''}</colgroup>
-    <thead><tr>${sortHead('name', '球員（★ 常用）', sort)}${sortHead('played', '場數', sort)}${sortHead('benched', '累計等', sort)}${sortHead('status', '狀態', sort)}${canEdit ? sortHead('active', '上場', sort, 'th-switch') : ''}</tr></thead>
+    <thead><tr>${sortHead('name', '球員', sort)}${sortHead('played', '場數', sort)}${sortHead('benched', '累計等', sort)}${sortHead('status', '狀態', sort)}${canEdit ? sortHead('active', '上場', sort, 'th-switch') : ''}</tr></thead>
     <tbody>${rows}</tbody></table>
-    <p class="sub" style="margin-top:6px">綠色列為正在場上，場數只計算已完成的場次，與歷史紀錄一致。<br>
-      體力：上場每分鐘 −1.5、輸球再 −5、場下每分鐘 +1，綠色充足、黃色偏累、紅色該休息了（只是好玩，不影響排場）。</p>`;
+`;
 }
 
 /* ===================== 球員表排序 ===================== */
@@ -10331,29 +10372,41 @@ function renderBonds() {
   const bonds = state.bonds || [];
   const singles = TEAM_SIZE[state.mode] !== 2;
   const names = new Set(state.players.map((p) => p.name));
-  const bonded = new Set(bonds.flatMap((b) => [b.a, b.b]));
+  // v28.0 「不遇到」低調處理：主列表只放一起上；不遇到收在底下「進階」裡，球友（觀看模式）看不到
+  const withBonds = bonds.map((b, i) => [b, i]).filter(([b]) => b.type !== 'apart');
+  const apartBonds = bonds.map((b, i) => [b, i]).filter(([b]) => b.type === 'apart');
+  const bonded = new Set(withBonds.flatMap(([b]) => [b.a, b.b]));
   const free = state.players.filter((p) => !bonded.has(p.name));
-  const list = bonds.map((b, i) => {
+  const rowHtml = ([b, i], joiner) => {
     const missing = !names.has(b.a) || !names.has(b.b);
     return `<li class="bond-row">
-      <span class="bond-names">${escapeHtml(b.a)} ＋ ${escapeHtml(b.b)}${missing ? '<small>（有人今天沒來）</small>' : ''}</span>
+      <span class="bond-names">${escapeHtml(b.a)} ${joiner} ${escapeHtml(b.b)}${missing ? '<small>（有人今天沒來）</small>' : ''}</span>
       ${cloud.viewer ? `<span class="sub">${b.on ? '綁定中' : '暫停'}</span>` : `
       <button class="switch" role="switch" aria-checked="${Boolean(b.on)}" data-action="bond-toggle" data-index="${i}"
-        aria-label="${escapeHtml(b.a)}和${escapeHtml(b.b)}的綁定${b.on ? '：開啟中' : '：關閉中'}"><span class="switch-knob"></span></button>
+        aria-label="${escapeHtml(b.a)}和${escapeHtml(b.b)}${b.on ? '：開啟中' : '：關閉中'}"><span class="switch-knob"></span></button>
       <button class="btn-ghost" data-action="bond-remove" data-index="${i}">移除</button>`}
     </li>`;
-  }).join('');
-  const options = (sel) => `<option value="">${sel}</option>${free.map((p) => `<option>${escapeHtml(p.name)}</option>`).join('')}`;
+  };
+  const options = (list, sel, id) => `<select id="${id}"><option value="">${sel}</option>${list.map((p) => `<option>${escapeHtml(p.name)}</option>`).join('')}</select>`;
   const form = cloud.viewer || free.length < 2 ? '' : `
     <div class="row bond-add">
-      <select id="bond-a">${options('選球員')}</select><span>＋</span><select id="bond-b">${options('選搭檔')}</select>
+      ${options(free, '選球員', 'bond-a')}<span>＋</span>${options(free, '選搭檔', 'bond-b')}
       <button class="btn-primary" data-action="bond-add">綁定</button>
     </div>`;
-  if (cloud.viewer && !bonds.length) return '';
+  const more = cloud.viewer ? '' : `
+    <button class="bond-more" data-action="bond-more" aria-expanded="${Boolean(ui.bondMore)}">進階<span class="fee-chev${ui.bondMore ? ' up' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+    ${ui.bondMore ? `<div class="bond-more-body">
+      ${apartBonds.length ? `<ul class="bond-list">${apartBonds.map((x) => rowHtml(x, '·')).join('')}</ul>` : ''}
+      ${state.players.length < 2 ? '' : `<div class="row bond-add">
+        ${options(state.players, '選球員', 'bond-c')}<span>·</span>${options(state.players, '選球員', 'bond-d')}
+        <button class="btn-outline" data-action="bond-apart-add">加入</button>
+      </div>`}
+    </div>` : ''}`;
+  if (cloud.viewer && !withBonds.length) return '';
   return `<h2>搭檔綁定</h2>
-    <p class="sub" style="margin-top:-4px">綁定的兩人會一起上場、同一隊；其中一人休息或在場上時，另一人照常排。${singles ? '<b>單打模式不適用。</b>' : ''}</p>
-    ${bonds.length ? `<ul class="bond-list">${list}</ul>` : ''}
-    ${form}`;
+    ${singles ? '<p class="sub" style="margin-top:-4px">單打模式不適用</p>' : ''}
+    ${withBonds.length ? `<ul class="bond-list">${withBonds.map((x) => rowHtml(x, '＋')).join('')}</ul>` : ''}
+    ${form}${more}`;
 }
 
 /**
@@ -14929,14 +14982,20 @@ function handleAction(el) {
       break;
     }
     case 'next-reset': clearNextOverride(); showToast('下一場已還原為自動排序'); break;
-    case 'bond-add': {
-      const a = (document.getElementById('bond-a') || {}).value;
-      const b = (document.getElementById('bond-b') || {}).value;
+    case 'bond-add':
+    case 'bond-apart-add': {
+      const apartAdd = el.dataset.action === 'bond-apart-add';
+      const a = (document.getElementById(apartAdd ? 'bond-c' : 'bond-a') || {}).value;
+      const b = (document.getElementById(apartAdd ? 'bond-d' : 'bond-b') || {}).value;
       if (!a || !b || a === b) { showToast('請選兩位不同的球員'); return; }
-      state.bonds = (state.bonds || []).concat([{ a, b, on: true }]);
-      showToast(`已綁定 ${a} ＋ ${b}`);
+      const apart = el.dataset.action === 'bond-apart-add';
+      const same = (x) => (x.a === a && x.b === b) || (x.a === b && x.b === a);
+      // 同兩個人只留一筆：改設成另一種就取代舊的
+      state.bonds = (state.bonds || []).filter((x) => !same(x)).concat([apart ? { a, b, on: true, type: 'apart' } : { a, b, on: true }]);
+      showToast(apart ? '已加入' : `已綁定 ${a} ＋ ${b}`);
       break;
     }
+    case 'bond-more': ui.bondMore = !ui.bondMore; sessionChanged = false; break;   // v28.0 進階（不遇到）
     case 'bond-toggle': {
       const bond = (state.bonds || [])[Number(el.dataset.index)];
       if (!bond) return;
