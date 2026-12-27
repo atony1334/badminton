@@ -1546,29 +1546,19 @@
     @keyframes dialog-in { from { transform: scale(0.96); opacity: 0; } to { transform: none; opacity: 1; } }
     @keyframes dialog-out { to { transform: scale(0.96); opacity: 0; } }
   }
-  /* 平板橫式、大螢幕：場地在左、場下等待固定在右側 */
+  /* 平板橫式、大螢幕 */
   @media (min-width: 1000px) {
     :root { --wrap-max: 1240px; }
-    .courts-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
-    /* v28.2 跟場地卡頂端對齊；高度不超過畫面（扣掉底部分頁列），太長就在右欄裡捲動，不會被分頁列蓋住 */
-    .courts-side { position: sticky; top: 16px; margin-top: 0; max-height: calc(100vh - 124px); max-height: calc(100dvh - 124px);
-      overflow-y: auto; overscroll-behavior: contain; border-radius: 16px; scrollbar-width: none; }
-    .courts-side::-webkit-scrollbar { display: none; }
-    .courts-side h2 { margin-top: 0; }
-    .courts-side .bench-seats { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); padding: 0 4px; }
+    /* v28.3 平板橫式也跟直式一樣：場地排滿一整排、場邊在下面（使用者選的） */
+    .courts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
   }
-  /* 場邊：寬螢幕（手機橫式、平板直式）把三排長椅並排，避免拉得很長 */
-  @media (min-width: 700px) and (max-width: 999px) {
+  /* 場邊：寬螢幕（手機橫式、平板）把三排長椅並排，避免拉得很長 */
+  @media (min-width: 700px) {
     .sideline .bench-area { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-end; }
     .sideline .bench-row { flex: 1 1 200px; min-width: 0; }
     .sideline .bench-row.row-next { flex: 4 1 300px; }
     .sideline .bench-row.row-bench { flex: 3 1 230px; }
     .sideline .bench-row.row-rest { flex: 1 1 110px; }
-  }
-  /* 平板橫式：場邊在右側窄欄，維持上下排列 */
-  @media (min-width: 1000px) and (orientation: portrait) {
-    .sideline .bench-area { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-end; }
-    .sideline .bench-row { flex: 1 1 220px; }
   }
 
   /* 手機橫式（高度很矮）：壓縮上下留白，讓場地多露出一點 */
@@ -1965,7 +1955,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '28.2';
+const APP_VERSION = '28.3';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
