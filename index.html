@@ -1326,6 +1326,10 @@
   .modal-foot { display: flex; gap: 8px; margin-top: 14px; }
   .modal-foot button:disabled { opacity: 0.4; cursor: default; }
   .result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .past-norecord { display: flex; align-items: center; justify-content: space-between; margin: 0 0 10px; padding: 8px 14px;
+    border-radius: 14px; background: var(--surface); }
+  .past-norec { margin-right: 8px; padding: 1px 8px; border-radius: 999px; font-size: calc(12px * var(--fs, 1));
+    background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--muted); }
   .result-grid button { padding: 16px 8px; font-size: calc(18px * var(--fs, 1)); font-weight: 600; background: var(--floor); }
   .result-grid button[aria-pressed="true"] { background: var(--court-dark); color: var(--line); }
   .win-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: var(--radius-s);
@@ -1958,7 +1962,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '28.0';
+const APP_VERSION = '28.1';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -2075,6 +2079,7 @@ function createDefaultState() {
     skillRange: 5,      // v23.1 程度接近：同場最高和最低希望差在幾級以內
     keepAwake: true,    // 螢幕常亮
     dayEnded: false,    // 已按「結束今日打球」；再開任何一場就自動解除
+    noRecord: false,    // v28.1 這天存進歷史，但勝負不算長期戰績（練習、讓分）；sessionSummary 不記 rec／w
     players: [],        // {id, name, played, offset, wait, benched, benchOffset, lastStartSeq, active}
     courts: [{ match: null }, { match: null }],
     pairs: {},          // "idA|idB": {partner, opponent}
@@ -3348,7 +3353,7 @@ function archiveSession(reason) {
     ranks.loadedAt = 0;
     if (state.sessionId === day.sessionId) state.archived = true;
     saveSession();
-    showToast('已存入長期紀錄');
+    showToast(day.noRecord ? '已存入長期紀錄，勝負不計戰績' : '已存入長期紀錄');
     render();
   }).catch((err) => {
     console.warn('封存失敗:', err);
@@ -7457,7 +7462,7 @@ function renderPastListModal() {
         ? `<ul class="past-list">${list.map((r) => `
             <li><button class="past-row" data-action="past-open" data-id="${escapeHtml(r.sessionId)}">
               <span><b class="num">${pastDateText(r.date)}</b><small>${r.players.length} 人</small></span>
-              <span class="num past-count">${r.matchCount} 場</span>
+              <span class="num past-count">${r.noRecord ? '<small class="past-norec">不計戰績</small>' : ''}${r.matchCount} 場</span>
             </button></li>`).join('')}</ul>`
         : '<p class="sub">還沒有存入任何球局。打完後在「紀錄」分頁按「結束今日打球」→「存入長期紀錄」。</p>';
   return `
@@ -7529,12 +7534,43 @@ function renderPastSessionModal() {
     <h3>${pastDateText(starts.length ? Math.min(...starts) : Date.now())}</h3>
     <p class="sub" style="margin:0 0 10px">${span}${day.players.length} 人・${day.history.length} 場・${MODE_LABEL[day.mode] || ''}</p>
     ${renderPastRename(day)}
+    ${!cloud.viewer && cloudReady() && day.history.length ? `<div class="past-norecord">
+      <span>勝負不計戰績</span>
+      <button class="switch" role="switch" aria-checked="${Boolean(day.noRecord)}" data-action="past-norecord" data-id="${escapeHtml(id)}"
+        aria-label="勝負不計戰績${day.noRecord ? '：開啟中' : '：關閉中'}" ${ui.noRecordBusy ? 'disabled' : ''}><span class="switch-knob"></span></button>
+    </div>` : ''}
     ${myFeeLine(id)}
     ${!cloud.viewer && cloudReady() && day.history.length ? `<button class="btn-outline btn-block past-fee" data-action="fees-open" data-id="${escapeHtml(id)}">收費</button>` : ''}
     ${canResumePast(id) ? `<button class="btn-outline btn-block past-resume" data-action="past-resume" data-id="${escapeHtml(id)}">
       ${state.sessionId === id ? '繼續這天的排場' : '接續這天繼續排場'}</button>` : ''}
     <div class="past-view">${html}</div>
     <button class="btn-primary btn-block" style="margin-top:14px" data-action="past-back">返回歷史球局</button>`;
+}
+
+/* v28.1 歷史球局：這一天的勝負算不算長期戰績（管理者）。只改 noRecord，重寫那天的統計 */
+async function setPastNoRecord(id, on) {
+  const day = past.cache[id];
+  if (!day || ui.noRecordBusy) return;
+  ui.noRecordBusy = true;
+  renderModal();
+  try {
+    const next = normalizeState(JSON.parse(JSON.stringify(day)));
+    next.noRecord = on;
+    const { doc, getDoc, setDoc } = cloud.fb;
+    const ref = doc(cloud.db, 'teams', cloud.teamId, 'sessions', id);
+    const snap = await getDoc(ref);
+    await setDoc(ref, Object.assign({}, snap.exists() ? snap.data() : {}, { stateJson: JSON.stringify(next) }));
+    await writeSessionStats(next);
+    past.cache[id] = next;
+    if (state.sessionId === id) { state.noRecord = on; saveSession(); }
+    ranks.loadedAt = 0;
+    loadRanks(true);
+    showToast(on ? '這天的勝負不計戰績' : '這天的勝負已計入戰績');
+  } catch (err) {
+    showToast(cloudErrorText(err));
+  }
+  ui.noRecordBusy = false;
+  render();
 }
 
 /* ---------- 歷史球局：改名字（管理者） ---------- */
@@ -7656,6 +7692,7 @@ function rankRateEligible(p) {
 const ranks = { status: 'idle', list: [], loadedAt: 0, error: '' };
 
 function sessionSummary(st) {
+  const counted = !st.noRecord;   // v28.1 整天不計戰績：場數、時間照算，勝負不算
   const map = {};
   const ensure = (n) => map[n] || (map[n] = { n, g: 0, rec: 0, w: 0, min: 0, partners: {}, opponents: {} });
   const bump = (bucket, n, decided, won) => {
@@ -7668,7 +7705,7 @@ function sessionSummary(st) {
     [[h.teamA, h.teamB], [h.teamB, h.teamA]].forEach(([mine, theirs]) => {
       mine.forEach((n) => {
         const p = ensure(n);
-        const decided = Boolean(h.winners);
+        const decided = counted && Boolean(h.winners);
         const won = decided && h.winners.includes(n);
         p.g += 1;
         p.min += minutes;
@@ -7683,6 +7720,7 @@ function sessionSummary(st) {
     sessionId: st.sessionId,
     date: starts.length ? Math.min(...starts) : Date.now(),
     matchCount: st.history.length,
+    noRecord: Boolean(st.noRecord),
     players: Object.values(map).map((p) => Object.assign({}, p, {
       partners: Object.values(p.partners),
       opponents: Object.values(p.opponents),
@@ -10278,7 +10316,7 @@ function renderEndedScreen() {
   const count = state.history.length;
   const canSave = admin && cloudReady() && count > 0;
   const saveLine = !canSave ? ''
-    : state.archived ? '<p class="sub ended-save">✓ 已存入長期紀錄</p>'
+    : state.archived ? `<p class="sub ended-save">✓ 已存入長期紀錄${state.noRecord ? '・勝負不計戰績' : ''}</p>`
       : '<button class="btn-ghost" data-action="archive-now">補存入長期紀錄</button>';
   const events = upcomingEvents();
   const signupBlock = !cloudConfigured() || isLocalMode() ? ''
@@ -10951,7 +10989,7 @@ function renderEndDay() {
   const canSave = cloudReady() && state.history.length > 0;
   if (state.dayEnded) {
     const saveHint = !canSave ? ''
-      : state.archived ? '<p class="sub" style="margin:0">✓ 已存入長期紀錄</p>'
+      : state.archived ? `<p class="sub" style="margin:0">✓ 已存入長期紀錄${state.noRecord ? '・勝負不計戰績' : ''}</p>`
         : '<button class="btn-ghost" data-action="archive-now">補存入長期紀錄</button>';
     return `<div class="end-day">
       <p class="sub">今日已結束，共完成 ${state.history.length} 場。</p>
@@ -10963,6 +11001,7 @@ function renderEndDay() {
     return `<div class="end-day end-day-choice">
       <p class="sub">${live ? `場上 ${live} 場會直接取消、不列入紀錄。` : ''}今天的紀錄要存進長期排行榜嗎？</p>
       <button class="btn-tape" data-action="end-day-save">存入長期紀錄並結束</button>
+      <button class="btn-outline" data-action="end-day-norecord">存入，勝負不計戰績</button>
       <button class="btn-ghost" data-action="end-day-test">只是測試，結束但不存</button>
       <button class="btn-ghost" data-action="end-day-cancel">先不要結束</button>
     </div>`;
@@ -14337,13 +14376,20 @@ function handleAction(el) {
       openReport();
       return;
     case 'end-day-save':
+    case 'end-day-norecord':
     case 'end-day-test':
+      state.noRecord = action === 'end-day-norecord';   // v28.1
       ui.endDayArmed = false;
-      endDay(action === 'end-day-save');
+      endDay(action !== 'end-day-test');
       saveSession();
       render();
       openReport();
       return;
+    case 'past-norecord': {   // v28.1
+      const day = past.cache[el.dataset.id];
+      if (day) setPastNoRecord(el.dataset.id, !day.noRecord);
+      return;
+    }
     case 'end-day-cancel': ui.endDayArmed = false; sessionChanged = false; break;
     case 'pf-edit':
       ui.pfEdit = ui.pfEdit === el.dataset.name ? null : el.dataset.name;
