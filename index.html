@@ -1955,7 +1955,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '28.4';
+const APP_VERSION = '28.5';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -7659,24 +7659,49 @@ function lockPastView() {
  */
 const RANK_MIN_RECORDED = 10;   // 勝率榜門檻：至少幾場有記勝負
 // v18.6 上榜門檻（所有排行榜）：至少出席幾次球局、總共打幾場
+// v28.5 門檻跟著球團打的次數變高：出席 ≥ 總球局數的 20%、場數 ≥ 大家平均場數的 20%；下限仍是 2 次、10 場
 const RANK_MIN_DAYS = 2;
 const RANK_MIN_GAMES = 10;
+const RANK_DAYS_RATIO = 0.2;
+const RANK_GAMES_RATIO = 0.2;
+let rankThresholdCache = { key: '', days: RANK_MIN_DAYS, games: RANK_MIN_GAMES };
+
+/** 目前的上榜門檻 {days, games}；只在排行榜資料變了才重算 */
+function rankThresholds() {
+  const list = rankSessions();
+  const key = `${list.length}|${ranks.loadedAt}|${list.reduce((s, x) => s + (x.matchCount || 0), 0)}`;
+  if (rankThresholdCache.key === key) return rankThresholdCache;
+  const held = list.filter((x) => x.players.some((p) => p.g > 0)).length;
+  const all = aggregateRanks().filter((p) => p.g > 0);
+  const avg = all.length ? all.reduce((s, p) => s + p.g, 0) / all.length : 0;
+  rankThresholdCache = {
+    key,
+    days: Math.max(RANK_MIN_DAYS, Math.ceil(held * RANK_DAYS_RATIO - 1e-9)),
+    games: Math.max(RANK_MIN_GAMES, Math.ceil(avg * RANK_GAMES_RATIO - 1e-9)),
+  };
+  return rankThresholdCache;
+}
+
+function rankEntryNote() {
+  const t = rankThresholds();
+  return `出席 ${t.days} 次以上、共打 ${t.games} 場以上才上榜`;
+}
 const RANK_TOP_SHOWN = 10;   // v19.14 改成前 10 名（v18.7 原本 5） 球友的排行榜只列前幾名（同分同名次的一起列）；管理者看全部
 
 function rankShowsAll() {
   return !cloud.viewer;   // 管理者手機
 }
-const RANK_ENTRY_NOTE = `出席 ${RANK_MIN_DAYS} 次以上、共打 ${RANK_MIN_GAMES} 場以上才上榜`;
 const RANK_BOARDS = {
-  rate: { label: '勝率', note: `${RANK_ENTRY_NOTE}，且至少 ${RANK_MIN_RECORDED} 場有記勝負` },
-  wins: { label: '勝場', note: `有記勝負的場次・${RANK_ENTRY_NOTE}` },
-  games: { label: '場數', note: `完成的場次・${RANK_ENTRY_NOTE}` },
-  days: { label: '出席', note: `有上場的球局數・${RANK_ENTRY_NOTE}` },
+  rate: { label: '勝率', get note() { return `${rankEntryNote()}，且至少 ${RANK_MIN_RECORDED} 場有記勝負`; } },
+  wins: { label: '勝場', get note() { return `有記勝負的場次・${rankEntryNote()}`; } },
+  games: { label: '場數', get note() { return `完成的場次・${rankEntryNote()}`; } },
+  days: { label: '出席', get note() { return `有上場的球局數・${rankEntryNote()}`; } },
 };
 
 /** 有沒有達到上榜門檻 */
 function rankEligible(p) {
-  return p.days >= RANK_MIN_DAYS && p.g >= RANK_MIN_GAMES;
+  const t = rankThresholds();
+  return p.days >= t.days && p.g >= t.games;
 }
 
 function rankRateEligible(p) {
@@ -8117,8 +8142,9 @@ function renderLongProfile(p, all) {
 /** 還差多少才上榜：「再出席 1 次、再打 3 場就能上榜」 */
 function rankEntryHint(p) {
   const need = [];
-  if (p.days < RANK_MIN_DAYS) need.push(`再出席 ${RANK_MIN_DAYS - p.days} 次`);
-  if (p.g < RANK_MIN_GAMES) need.push(`再打 ${RANK_MIN_GAMES - p.g} 場`);
+  const t = rankThresholds();
+  if (p.days < t.days) need.push(`再出席 ${t.days - p.days} 次`);
+  if (p.g < t.games) need.push(`再打 ${t.games - p.g} 場`);
   if (need.length) return `<br>${need.join('、')}就能上榜`;
   if (p.rec < RANK_MIN_RECORDED) return `<br>再記 ${RANK_MIN_RECORDED - p.rec} 場勝負就能進勝率榜`;
   return '';
