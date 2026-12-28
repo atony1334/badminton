@@ -576,9 +576,8 @@
   .bond-more .fee-chev { width: 20px; height: 20px; background: none; color: var(--muted); }
   .bond-more .fee-chev svg { width: 13px; height: 13px; }
   .bond-more-body { margin-top: 4px; }
-  /* v28.9 未上榜：間距跟上面名單一樣；卡片底色不變，只把字變淡（整張變透明會跟名單顏色不一樣） */
-  .a-ranks.a-ranks-out { margin-top: 6px; }   /* 跟名單之間的間距一樣（.a-ranks gap） */
-  .a-ranks-out .a-rank > * { opacity: 0.4; }
+  /* v28.10 未上榜：同一份名單裡的最後幾列；卡片底色不變，只把字變淡（整張變透明會跟名單顏色不一樣） */
+  .rank-out .a-rank > * { opacity: 0.4; }
   .bond-more-body > .bond-list { margin-top: 4px; }
   .bond-add select { flex: 1; min-width: 0; height: 44px; }
   .home-admin { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
@@ -1958,7 +1957,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '28.9';
+const APP_VERSION = '28.10';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -7991,6 +7990,7 @@ function renderRankBoardPane(all, board, rows, sessions, loading) {
   const rest = rows.slice(podium.length);
   const order = [podium[1], podium[0], podium[2]];   // 第 2 名在左、第 1 名在中間、第 3 名在右
   const step = ['p2', 'p1', 'p3'];
+  const outside = renderRankOutside(all, board, rows);   // v28.10 未上榜接在同一份名單裡，不另開一塊
   const empty = loading ? '載入中…'
     : all.length ? `還沒有人達到上榜門檻（${RANK_BOARDS[board].note}）` : '還沒有紀錄';
   const lastSaved = sessions.length ? (() => { const d = new Date(Math.max(...sessions.map((x) => x.date || 0))); return `${d.getMonth() + 1}/${d.getDate()}`; })() : '';
@@ -8009,13 +8009,12 @@ function renderRankBoardPane(all, board, rows, sessions, loading) {
       ${Object.entries(RANK_BOARDS).map(([key, b]) => `
         <button data-action="rank-board" data-value="${key}" aria-pressed="${board === key}">${b.label}</button>`).join('')}
     </div>
-    ${rest.length ? `<ol class="a-ranks">${rest.map((p) => `
+    ${rest.length || outside ? `<ol class="a-ranks">${rest.map((p) => `
       <li><button class="a-rank ${p.n === myself ? 'is-me' : ''}" data-action="rank-open" data-name="${escapeHtml(p.n)}">
         <em class="num">${p.place}</em>
         <b>${escapeHtml(p.n)}${meTag(p.n)}</b>
         <span class="num">${boardValueText(p, board)}<small>${boardSubText(p, board)}</small></span>
-      </button></li>`).join('')}</ol>` : ''}
-    ${renderRankOutside(all, board, rows)}`;
+      </button></li>`).join('')}${outside}</ol>` : ''}`;
 }
 
 /** v28.6 管理者：沒列入這個榜的人（沒達門檻、或本人選擇不列入），直接接在名單下面、灰色 */
@@ -8035,12 +8034,12 @@ function renderRankOutside(all, board, rows) {
   };
   const sortKey = { rate: (p) => (p.rec ? p.w / p.rec : -1), wins: (p) => p.w, games: (p) => p.g, days: (p) => p.days }[board];
   out.sort((a, b) => sortKey(b) - sortKey(a) || b.g - a.g || a.n.localeCompare(b.n));
-  return `<ol class="a-ranks a-ranks-out">${out.map((p) => `
-      <li><button class="a-rank" data-action="rank-open" data-name="${escapeHtml(p.n)}">
+  return out.map((p) => `
+      <li class="rank-out"><button class="a-rank" data-action="rank-open" data-name="${escapeHtml(p.n)}">
         <em class="num">–</em>
         <b>${escapeHtml(p.n)}</b>
         <span class="num">${board === 'rate' && !p.rec ? '—' : boardValueText(p, board)}<small>${escapeHtml(why(p))}</small></span>
-      </button></li>`).join('')}</ol>`;
+      </button></li>`).join('');
 }
 
 // 個人長期戰績：用在「我的戰績」和點排行榜名字的彈窗（v24.0 大數字＋走勢＋名次）
