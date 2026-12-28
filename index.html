@@ -576,8 +576,8 @@
   .bond-more .fee-chev { width: 20px; height: 20px; background: none; color: var(--muted); }
   .bond-more .fee-chev svg { width: 13px; height: 13px; }
   .bond-more-body { margin-top: 4px; }
-  /* v28.8 未上榜：跟上面名單隔一點距離；卡片底色不變，只把字變淡（整張變透明會跟名單顏色不一樣） */
-  .a-ranks.a-ranks-out { margin-top: 14px; }
+  /* v28.9 未上榜：間距跟上面名單一樣；卡片底色不變，只把字變淡（整張變透明會跟名單顏色不一樣） */
+  .a-ranks.a-ranks-out { margin-top: 6px; }   /* 跟名單之間的間距一樣（.a-ranks gap） */
   .a-ranks-out .a-rank > * { opacity: 0.4; }
   .bond-more-body > .bond-list { margin-top: 4px; }
   .bond-add select { flex: 1; min-width: 0; height: 44px; }
@@ -1958,7 +1958,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '28.8';
+const APP_VERSION = '28.9';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
