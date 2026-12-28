@@ -576,6 +576,9 @@
   .bond-more .fee-chev { width: 20px; height: 20px; background: none; color: var(--muted); }
   .bond-more .fee-chev svg { width: 13px; height: 13px; }
   .bond-more-body { margin-top: 4px; }
+  .test-banner { background: var(--soft-orange); color: var(--on-soft-orange); }
+  .test-banner button { white-space: nowrap; flex: none; }
+  .sync-chip.sync-test { background: var(--soft-orange); color: var(--on-soft-orange); }
   /* v28.10 未上榜：同一份名單裡的最後幾列；卡片底色不變，只把字變淡（整張變透明會跟名單顏色不一樣） */
   .rank-out .a-rank > * { opacity: 0.4; }
   .bond-more-body > .bond-list { margin-top: 4px; }
@@ -1957,7 +1960,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '28.10';
+const APP_VERSION = '28.11';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -3214,6 +3217,7 @@ function watchAdminSync() {
     cloud.notifyEnabled = d.notifyEnabled !== false;
     if (!d.stateJson || d.stateJson === cloud.lastLive) return;
     if ((d.updatedAt || 0) <= (state.updatedAt || 0)) return;
+    if (testActive()) return;   // v28.11 測試中不要被正式排場蓋掉；結束測試會重新接上
     adminSync.pending = d;
     applyRemoteLive();
   }, (err) => console.warn('同步其他管理者的排場失敗:', err));
@@ -3278,8 +3282,53 @@ function applyRemoteLive() {
   refreshSignupUi();
 }
 
+/* v28.11 測試模式（管理者）：進入時把現在的排場和常用名單存一份在這支手機，之後的排場都不上傳、不存進歷史，
+ * 球友看到的還是進入前的畫面；結束測試就還原那一份，試過的全部丟掉。 */
+const TEST_KEY = 'badminton-test-backup';
+
+function testActive() {
+  return !cloud.viewer && Boolean(storageGet(TEST_KEY));
+}
+
+async function enterTestMode() {
+  if (testActive()) return;
+  if (cloud.uploadTimer) await uploadLive();   // 先把還沒上傳的正式排場傳上去
+  storageSet(TEST_KEY, { at: Date.now(), state: JSON.parse(JSON.stringify(state)), regulars: regulars.slice() });
+  ui.testExitArmed = false;
+  showToast('已進入測試模式');
+  render();
+}
+
+function exitTestMode() {
+  const backup = storageGet(TEST_KEY);
+  if (!backup) return;
+  clearTimeout(cloud.uploadTimer);
+  cloud.uploadTimer = null;
+  state = normalizeState(backup.state);
+  regulars = Array.isArray(backup.regulars) ? backup.regulars : regulars;
+  storageSet(TEST_KEY, null);
+  scheduleSave(STORAGE_KEYS.session, () => state);
+  scheduleSave(STORAGE_KEYS.regulars, () => regulars);
+  cloud.lastLive = JSON.stringify(state);
+  cloud.lastRegs = JSON.stringify(regulars);
+  // 測試期間其他管理者可能改過正式排場：重新接上同步，雲端比較新就用雲端的
+  if (cloudReady()) watchAdminSync();
+  ui.testExitArmed = false;
+  ui.tab = 'courts';
+  showToast('已結束測試，回到原本的排場');
+  render();
+}
+
+function renderTestBanner() {
+  if (!testActive()) return '';
+  return `<div class="banner test-banner" role="status">
+    <span><b>測試模式</b>・球友看不到</span>
+    <button class="btn-tape" data-action="test-exit">${ui.testExitArmed ? '確認結束' : '結束測試'}</button>
+  </div>`;
+}
+
 function scheduleCloudUpload(immediate = false) {
-  if (!cloudReady()) return;
+  if (!cloudReady() || testActive()) return;
   clearTimeout(cloud.uploadTimer);
   cloud.uploadTimer = setTimeout(uploadLive, immediate ? 0 : CLOUD_UPLOAD_DELAY_MS);
 }
@@ -3287,7 +3336,7 @@ function scheduleCloudUpload(immediate = false) {
 async function uploadLive() {
   clearTimeout(cloud.uploadTimer);
   cloud.uploadTimer = null;
-  if (!cloudReady()) return;
+  if (!cloudReady() || testActive()) return;
   const { setDoc, updateDoc, serverTimestamp } = cloud.fb;
   const liveJson = JSON.stringify(state);
   const regsJson = JSON.stringify(regulars);
@@ -3329,6 +3378,7 @@ async function uploadLive() {
  */
 function archiveSession(reason) {
   if (!cloudReady() || !state.history.length) return;
+  if (testActive()) { showToast('測試模式不會存進紀錄'); return; }   // v28.11
   const { doc, setDoc, serverTimestamp } = cloud.fb;
   // 先把這一天固定下來：上傳是非同步的，期間管理者可能已經按了「開新的一天」
   const day = normalizeState(JSON.parse(JSON.stringify(state)));
@@ -3424,6 +3474,7 @@ function notifyOffChip() {
 
 function syncChip() {
   if (cloud.viewer || !cloudReady() || !SYNC_LABEL[cloud.sync]) return '';
+  if (testActive()) return '<span class="sync-chip sync-test" id="sync-chip">測試中・不同步</span>';   // v28.11
   return `<span class="sync-chip sync-${cloud.sync}" id="sync-chip">${SYNC_LABEL[cloud.sync]}</span>`;
 }
 
@@ -3433,7 +3484,7 @@ function setSync(next) {
   const text = document.getElementById('cloud-sync-text');
   if (text) text.textContent = SYNC_LABEL[next] || '已連線';
   const el = document.getElementById('sync-chip');
-  if (el && SYNC_LABEL[next]) {
+  if (el && SYNC_LABEL[next] && !testActive()) {
     el.className = `sync-chip sync-${next}`;
     el.textContent = SYNC_LABEL[next];
   } else if (Boolean(el) !== Boolean(SYNC_LABEL[next]) && document.getElementById('app') && !drag.active) {
@@ -7189,6 +7240,7 @@ function renderDrawer() {
         item('play', 'court', '排場設定'),
         item('voice', 'speaker', '語音唸名'),
         item('look', 'palette', '畫面'),
+        cloudReady() ? item('test', 'court', testActive() ? '結束測試模式' : '測試模式') : '',
       ]),
       // 共同管理者（不是擁有者）：可以離開管理畫面，回首頁切換到其他球團
       cloudReady() && !isTeamOwner() ? [item('leave-manage', 'box', '切換球團・回首頁')] : [],
@@ -9296,7 +9348,7 @@ function setCourtCount(count) {
 
 /* ===================== 畫面：共用 ===================== */
 function renderStorageBanner() {
-  if (!ui.storageFailed) return '';
+  if (!ui.storageFailed) return renderTestBanner();
   return `<div class="banner" role="status">
     <span>瀏覽器無法儲存資料（可能是無痕模式或容量已滿），關閉前請先備份。</span>
     <button class="btn-tape" data-action="backup-open">備份</button>
@@ -10381,6 +10433,7 @@ function renderEndedScreen() {
         ${admin ? syncChip() : ''}
       </div>
     </header>
+    ${renderTestBanner()}
     ${passed && !(canSave && !state.archived) ? (canSave ? '<button class="btn-outline btn-block ended-fee" data-action="fees-open">收費</button>' : '') : `<div class="day-ended ended-card">
       <strong>${icon('flag')}今日打球已結束</strong>
       <p class="sub" style="margin:4px 0 0">共完成 ${count} 場${state.players.length ? `・${state.players.length} 人參加` : ''}</p>
@@ -14800,6 +14853,10 @@ function handleAction(el) {
       break;
     case 'drawer-go':
       if (el.dataset.target === 'backup') { closeDrawer(() => { ui.backup = { text: buildBackup() }; render(); }); return; }
+      if (el.dataset.target === 'test') {   // v28.11
+        closeDrawer(() => { if (testActive()) { ui.testExitArmed = true; render(); } else enterTestMode(); });
+        return;
+      }
       drawerGo(el.dataset.target);
       return;
     case 'signup-event':
@@ -14813,6 +14870,10 @@ function handleAction(el) {
       else if (el.dataset.wish && wishRole()) openWishes();
       sessionChanged = false;
       break;
+    case 'test-exit':   // v28.11 按兩次才結束（試過的會清掉）
+      if (!ui.testExitArmed) { ui.testExitArmed = true; sessionChanged = false; break; }
+      exitTestMode();
+      return;
     case 'announce-send': sendAnnouncement(); return;
     case 'announce-delete': deleteAnnouncement(el.dataset.id); return;
     case 'quick-signup': {   // v14.2 列表上直接報名，不用先點進場次
