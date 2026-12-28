@@ -576,6 +576,8 @@
   .bond-more .fee-chev { width: 20px; height: 20px; background: none; color: var(--muted); }
   .bond-more .fee-chev svg { width: 13px; height: 13px; }
   .bond-more-body { margin-top: 4px; }
+  .rank-out-toggle { margin: 12px 0 4px; }
+  .a-ranks-out .a-rank { opacity: 0.6; }
   .bond-more-body > .bond-list { margin-top: 4px; }
   .bond-add select { flex: 1; min-width: 0; height: 44px; }
   .home-admin { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
@@ -1955,7 +1957,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '28.5';
+const APP_VERSION = '28.6';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -8011,6 +8013,34 @@ function renderRankBoardPane(all, board, rows, sessions, loading) {
         <em class="num">${p.place}</em>
         <b>${escapeHtml(p.n)}${meTag(p.n)}</b>
         <span class="num">${boardValueText(p, board)}<small>${boardSubText(p, board)}</small></span>
+      </button></li>`).join('')}</ol>` : ''}
+    ${renderRankOutside(all, board, rows)}`;
+}
+
+/** v28.6 管理者：沒列入這個榜的人（沒達門檻、或本人選擇不列入），預設收起 */
+function renderRankOutside(all, board, rows) {
+  if (!rankShowsAll()) return '';
+  const inBoard = new Set(rows.map((p) => p.n));
+  const out = all.filter((p) => p.g > 0 && !inBoard.has(p.n));
+  if (!out.length) return '';
+  const t = rankThresholds();
+  const why = (p) => {
+    if (rankHiddenFor(p.n, board)) return '本人選擇不列入';
+    const need = [];
+    if (p.days < t.days) need.push(`出席 ${p.days}／${t.days} 次`);
+    if (p.g < t.games) need.push(`${p.g}／${t.games} 場`);
+    if (!need.length && board === 'rate' && p.rec < RANK_MIN_RECORDED) need.push(`記勝負 ${p.rec}／${RANK_MIN_RECORDED} 場`);
+    return need.join('・');
+  };
+  const sortKey = { rate: (p) => (p.rec ? p.w / p.rec : -1), wins: (p) => p.w, games: (p) => p.g, days: (p) => p.days }[board];
+  out.sort((a, b) => sortKey(b) - sortKey(a) || b.g - a.g || a.n.localeCompare(b.n));
+  const open = Boolean(ui.rankOutOpen);
+  return `<button class="bond-more rank-out-toggle" data-action="rank-out" aria-expanded="${open}">未上榜 ${out.length} 人<span class="fee-chev${open ? ' up' : ''}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span></button>
+    ${open ? `<ol class="a-ranks a-ranks-out">${out.map((p) => `
+      <li><button class="a-rank" data-action="rank-open" data-name="${escapeHtml(p.n)}">
+        <em class="num">–</em>
+        <b>${escapeHtml(p.n)}</b>
+        <span class="num">${board === 'rate' && !p.rec ? '—' : boardValueText(p, board)}<small>${escapeHtml(why(p))}</small></span>
       </button></li>`).join('')}</ol>` : ''}`;
 }
 
@@ -15064,6 +15094,7 @@ function handleAction(el) {
       showToast(apart ? '已加入' : `已綁定 ${a} ＋ ${b}`);
       break;
     }
+    case 'rank-out': ui.rankOutOpen = !ui.rankOutOpen; sessionChanged = false; modalOnly = true; break;   // v28.6
     case 'bond-more': ui.bondMore = !ui.bondMore; sessionChanged = false; break;   // v28.0 進階（不遇到）
     case 'bond-toggle': {
       const bond = (state.bonds || [])[Number(el.dataset.index)];
