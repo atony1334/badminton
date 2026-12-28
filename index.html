@@ -1955,7 +1955,7 @@ const COURT_THEMES = {
   night: { label: '夜光', swatch: '#1C2640' },
 };
 // 版本規則：小修改只加後面的數字且不進位（3.9 → 3.10 → 3.11）；大更新才進位最前面的數字（4.0）
-const APP_VERSION = '28.3';
+const APP_VERSION = '28.4';
 
 // 雲端同步：把 Firebase 主控台「專案設定 → 一般 → 你的應用程式」裡的 firebaseConfig 整段貼在這裡。
 // 保持 null 就是單機模式（資料只存在這支手機），其他功能完全不受影響。
@@ -11167,7 +11167,7 @@ const APP_NEWS = [
 const INBOX_SEEN_KEY = 'badminton-inbox-seen';
 const INBOX_LIMIT = 50;
 const ANNOUNCE_MAX = 300;
-const inbox = { uid: null, unsub: null, items: [], teamId: null, annUnsub: null, ann: [] };
+const inbox = { uid: null, unsub: null, items: [], teamId: null, annUnsubs: [], annByTeam: {}, ann: [] };
 
 function inboxSeenKey() {
   return `${(cloud.user && cloud.user.uid) || 'anon'}|${currentTeamId() || ''}`;
@@ -11187,16 +11187,20 @@ function ensureInboxWatch() {
       }, (err) => console.warn('讀取通知失敗:', err));
     }
   }
-  const teamId = currentTeamId() || null;
-  if (inbox.teamId !== teamId) {
-    if (inbox.annUnsub) inbox.annUnsub();
-    Object.assign(inbox, { teamId, annUnsub: null, ann: [] });
-    if (teamId) {
-      inbox.annUnsub = onSnapshot(query(collection(cloud.db, 'teams', teamId, 'announcements'), orderBy('at', 'desc'), limit(20)), (snap) => {
-        inbox.ann = snap.docs.map((d) => Object.assign({ id: d.id }, d.data()));
+  // v28.4 在首頁（還沒進球團）也要看得到公告：改看「我加入的球團」（最多 3 個），每則標上球團名字
+  const cur = currentTeamId() || null;
+  const teams = cur ? [{ id: cur, name: '' }] : readJoinedTeams().slice(0, 3);
+  const key = teams.map((t) => t.id).join(',');
+  if (inbox.teamId !== key) {
+    (inbox.annUnsubs || []).forEach((u) => u());
+    Object.assign(inbox, { teamId: key, annUnsubs: [], annByTeam: {}, ann: [] });
+    teams.forEach((t) => {
+      inbox.annUnsubs.push(onSnapshot(query(collection(cloud.db, 'teams', t.id, 'announcements'), orderBy('at', 'desc'), limit(20)), (snap) => {
+        inbox.annByTeam[t.id] = snap.docs.map((d) => Object.assign({ id: d.id, teamId: t.id, teamName: cur ? '' : t.name || '' }, d.data()));
+        inbox.ann = Object.values(inbox.annByTeam).flat();
         render();
-      }, (err) => console.warn('讀取公告失敗:', err));
-    }
+      }, (err) => console.warn('讀取公告失敗:', err)));
+    });
   }
 }
 
@@ -11204,7 +11208,7 @@ function ensureInboxWatch() {
 function inboxEntries() {
   const team = currentTeamId();
   const news = APP_NEWS.map((n) => ({ key: `news-${n.id}`, kind: 'news', at: Date.parse(`${n.date}T12:00:00+08:00`), title: n.title, body: n.body }));
-  const ann = inbox.ann.map((a) => ({ key: `ann-${a.id}`, kind: 'announce', at: stampMillis(a.at) || Date.now(), title: '球團公告', body: a.text, annId: a.id }));
+  const ann = inbox.ann.map((a) => ({ key: `ann-${a.id}`, kind: 'announce', at: stampMillis(a.at) || Date.now(), title: a.teamName ? `${a.teamName}・公告` : '球團公告', body: a.text, annId: a.id, teamId: a.teamId }));
   const mine = inbox.items
     .filter((it) => !it.teamId || !team || it.teamId === team)
     .map((it) => ({ key: `me-${it.id}`, kind: it.kind, at: stampMillis(it.at) || Date.now(), title: it.title, body: it.body, eventId: it.eventId, wishId: it.wishId, teamId: it.teamId, sessionId: it.sessionId }));
@@ -11256,7 +11260,7 @@ function renderInboxModal() {
         <span class="inbox-ico" aria-hidden="true">${icon(INBOX_ICON[e.kind] || 'bell')}</span>
         <span class="inbox-text"><b>${escapeHtml(stripLeadingEmoji(e.title))}</b>${e.body ? `<span>${escapeHtml(e.body)}</span>` : ''}<small>${inboxTimeText(e.at)}</small></span>
       </${go ? 'button' : 'div'}>
-      ${admin && e.annId ? `<button class="link-btn danger-text inbox-del" data-action="announce-delete" data-id="${escapeHtml(e.annId)}">${ui.annDeleteArmed === e.annId ? '確認刪除' : '刪除'}</button>` : ''}
+      ${admin && e.annId && (!e.teamId || e.teamId === cloud.teamId) ? `<button class="link-btn danger-text inbox-del" data-action="announce-delete" data-id="${escapeHtml(e.annId)}">${ui.annDeleteArmed === e.annId ? '確認刪除' : '刪除'}</button>` : ''}
     </li>`;
   };
   return `
